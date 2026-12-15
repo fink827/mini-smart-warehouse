@@ -200,9 +200,11 @@ class VirtualPicker:
         self.server = None
         self.log = []
 
+    def seconds(self, act):
+        return self.noise.stretch(self.rng, C.PICK_SECONDS_BASE + C.PICK_SECONDS_PER_UNIT * act.units)
+
     def start(self, act):
-        s = self.noise.stretch(self.rng, C.PICK_SECONDS_BASE + C.PICK_SECONDS_PER_UNIT * act.units)
-        self.clock.call_later(s, self._finish, act.rid, self.clock.now())
+        self.clock.call_later(self.seconds(act), self._finish, act.rid, self.clock.now())
 
     def _finish(self, rid, start):
         self.log.append(Did(rid, "pick", PICK, PICK, start, self.clock.now(), None))

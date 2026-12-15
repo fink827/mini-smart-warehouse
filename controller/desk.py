@@ -1,0 +1,242 @@
+"""The operator's desk: what the dashboard shows, and what its buttons do.
+
+Desk.snapshot() describes everything on the floor as plain data; Desk.command() carries out
+one button press. Neither knows about web pages, see dashboard.py for that.
+"""
+import math
+import statistics
+from collections import deque
+
+from warehouse import config as C, fleet as F
+from warehouse.layout import PICK, PODS
+from .adg import RELEASED
+from .virtual import NO_NOISE, VirtualPicker
+
+MAX_RATE = 600      # orders per hour; the highest rate tested in Experiment 3
+
+
+def bins(slotting):
+    """Which bin of its pod each item is in, 1 at the top: {sku: bin number}."""
+    count, out = {}, {}
+    for sku in sorted(slotting):
+        pod = slotting[sku]
+        count[pod] = out[sku] = count.get(pod, 0) + 1
+    return out
+
+
+class StationPicker(VirtualPicker):
+    """The person at the packing station: waits for the "Picked" button, or presses it
+    by itself after a realistic time when `auto` is on."""
+
+    def __init__(self, clock, noise=NO_NOISE, seed=1, auto=False):
+        super().__init__(clock, noise, seed)
+        self.auto = auto
+        self.waiting = {}           # robot -> (pick action, when the pod was ready)
+
+    def start(self, act):
+        self.waiting[act.rid] = (act, self.clock.now())
+        if self.auto:
+            self._press_later(act)
+
+    def set_auto(self, on):
+        self.auto = on
+        if on:
+            for act, _ in self.waiting.values():
+                self._press_later(act)
+
+    def _press_later(self, act):
+        self.clock.call_later(self.seconds(act), self._press, act)
+
+    def _press(self, act):
+        if self.auto and act.rid in self.waiting and self.waiting[act.rid][0] is act:
+            self.picked(act.rid, act.trip.id)
+
+    def picked(self, rid, trip):
+        """`trip` guards against a second click landing on the next pod."""
+        if rid not in self.waiting or self.waiting[rid][0].trip.id != trip:
+            raise ValueError("that pod has already been picked")
+        _, start = self.waiting.pop(rid)
+        self._finish(rid, start)
+
+
+class Desk:
+    def __init__(self, server, picker, source, rate=100, virtual=False):
+        self.server, self.ctl, self.clock = server, server.ctl, server.clock
+        self.picker, self.source, self.rate, self.virtual = picker, source, rate, virtual
+        self.bins = bins(self.ctl.slotting)
+        self.running = False
+        self.events = deque(maxlen=40)
+        self.run_s = 0.0                # time spent running, for orders per hour
+        self._seen = self.clock.now()
+        self._drive = {}                # robot -> [number of its current action, seconds spent on it]
+        server.stopped = True           # nothing moves until Start
+        source.set_rate(0)
+
+    def note(self, text, kind=""):
+        self.events.appendleft({"t": round(self.clock.now(), 1), "text": text, "kind": kind})
+
+    # ------------------------------------------------------------ buttons
+    def command(self, msg):
+        """Carry out {"do": name, ...}. Raises ValueError with a message for the operator."""
+        do = msg.get("do") if isinstance(msg, dict) else None
+        if do == "start":
+            self.running = True
+            self.server.go()
+            self.source.set_rate(self.rate)
+            self.note("started")
+        elif do == "pause":
+            self.running = False
+            self.server.stop()
+            self.source.set_rate(0)
+            self.note("paused")
+        elif do == "rate":
+            rate = msg.get("rate")
+            if type(rate) not in (int, float) or not 0 <= rate <= MAX_RATE:
+                raise ValueError(f"the order rate must be between 0 and {MAX_RATE} per hour")
+            self.rate = rate
+            if self.running:
+                self.source.set_rate(rate)
+        elif do == "order":
+            lines = msg.get("lines")
+            if not isinstance(lines, list) or not all(
+                    isinstance(x, list) and len(x) == 2 and isinstance(x[0], str) for x in lines):
+                raise ValueError("an order is a list of [item, quantity]")
+            if any(type(u) is int and u > 99 for _, u in lines):
+                raise ValueError("at most 99 of each item")
+            self.ctl.add_order([tuple(x) for x in lines])
+        elif do == "picked":
+            self.picker.picked(self._rid(msg), msg.get("trip"))
+        elif do == "resume":
+            self.server.resume(self._rid(msg))
+        elif do == "auto":
+            if type(msg.get("on")) is not bool:
+                raise ValueError("auto needs on: true or false")
+            self.picker.set_auto(msg["on"])
+        else:
+            raise ValueError(f"unknown command {do!r}")
+
+    def _rid(self, msg):
+        rid = msg.get("robot")
+        if type(rid) is not int or not 0 <= rid < self.ctl.n_robots:
+            raise ValueError("no such robot")
+        return rid
+
+    # ------------------------------------------------------------ what's going on
+    def snapshot(self):
+        now = self.clock.now()
+        dt, self._seen = now - self._seen, now
+        if self.running:
+            self.run_s += dt
+        robots = [self._robot(rid, dt) for rid in range(self.ctl.n_robots)]
+        return {
+            "t": round(now, 2), "running": self.running, "rate": self.rate, "virtual": self.virtual,
+            "auto": self.picker.auto, "robots": robots, "pods": self._pods(robots),
+            "picks": [self._pick(rid, *w) for rid, w in sorted(self.picker.waiting.items())],
+            "orders": self._orders(), "kpi": self._kpi(), "events": list(self.events),
+        }
+
+    def layout(self):
+        """What doesn't change during a run."""
+        return {"cols": C.GRID_COLS, "rows": C.GRID_ROWS, "pods": PODS, "pick": F.pick_xy(),
+                "pick_between": C.PICK_BETWEEN, "station": self.ctl.station, "max_rate": MAX_RATE,
+                "docks": [self.ctl.here[r] for r in range(self.ctl.n_robots)],
+                "bins": C.SKUS_PER_POD,
+                "items": [{"sku": s, "pod": self.ctl.slotting[s], "bin": self.bins[s]}
+                          for s in sorted(self.ctl.slotting)]}
+
+    def _robot(self, rid, dt):
+        todo = self.ctl.graph.todo[rid]
+        act = todo[0] if todo else None
+        node = act.a if act else self.ctl.here[rid]
+        heading = act.heading if act else self.ctl.graph.heading[rid]
+        (x, y), fault = F.node_xy(node), self.server.faults.get(rid)
+        online = rid in self.server.online
+        if act and act.op == "move" and act.state == RELEASED and not fault:
+            # Robots only report at nodes; in between, show where they should be by now.
+            drive = self._drive.get(rid)
+            if drive is None or drive[0] != act.seq:
+                drive = self._drive[rid] = [act.seq, 0.0]
+            elif online and self.running:
+                drive[1] += dt
+            turn_s = abs(act.turn) / 90 * C.TURN_SECONDS
+            turned = min(1.0, drive[1] / turn_s) if turn_s else 1.0
+            driven = min(0.95, max(0.0, drive[1] - turn_s) / (F.edge_ticks(act.a, act.b) * F.TICK))
+            heading += act.turn * turned
+            bx, by = F.node_xy(act.b)
+            x, y = x + (bx - x) * driven, y + (by - y) * driven
+        loaded = bool(act) and not any(a.op == "lift" for a in todo)
+        return {"id": rid, "x": round(x, 3), "y": round(y, 3), "heading": round(heading % 360, 1),
+                "online": online, "fault": fault and {"why": fault["why"], "fix": fault["fix"]},
+                "battery": self.server.battery.get(rid), "pod": act.trip.pod if act else None,
+                "loaded": loaded, "status": self._status(rid, act, loaded, online, fault),
+                "route": [F.node_xy(a.b) for a in todo if a.op == "move"][:self._leg(todo)]}
+
+    @staticmethod
+    def _leg(todo):
+        """How many moves until the robot next has something to do."""
+        n = 0
+        for a in todo:
+            if a.op != "move":
+                break
+            n += 1
+        return n
+
+    def _status(self, rid, act, loaded, online, fault):
+        if fault:
+            return "needs help"
+        if not online:
+            return "offline"
+        if act is None:
+            return "idle"
+        if act.op == "pick":
+            return f"{act.trip.pod} at packing" if act.state == RELEASED else f"arriving with {act.trip.pod}"
+        others = sorted({a.rid for a in act.deps})
+        if others:
+            return "waiting for " + " and ".join(f"R{o}" for o in others)
+        if not loaded:
+            return f"fetching {act.trip.pod}"
+        return f"returning {act.trip.pod}" if act.trip.pick_end is not None else f"bringing {act.trip.pod}"
+
+    def _pods(self, robots):
+        carried = {r["pod"]: r["id"] for r in robots if r["loaded"]}
+        lines = {}
+        for trip in self.ctl.queue + [t for t in self.ctl.active.values() if t.pick_end is None]:
+            lines[trip.pod] = lines.get(trip.pod, 0) + len(trip.lines)
+        return {pod: {"robot": carried.get(pod), "lines": lines.get(pod, 0)} for pod in PODS}
+
+    def _pick(self, rid, act, start):
+        items = {}
+        for oid, sku, units in act.trip.lines:
+            item = items.setdefault(sku, {"sku": sku, "bin": self.bins[sku], "units": 0, "orders": []})
+            item["units"] += units
+            item["orders"].append([oid, units])
+        return {"robot": rid, "trip": act.trip.id, "pod": act.trip.pod, "seconds": round(self.clock.now() - start, 1),
+                "units": act.trip.units, "items": sorted(items.values(), key=lambda i: i["bin"])}
+
+    def _orders(self):
+        where = {}                      # (order, item) -> what its trip is doing
+        for trip in self.ctl.queue:
+            for oid, sku, _ in trip.lines:
+                where[oid, sku] = "queued"
+        for trip in self.ctl.active.values():
+            if trip.pick_end is None:
+                for oid, sku, _ in trip.lines:
+                    where[oid, sku] = "packing" if trip.pick_start is not None else f"R{trip.robot}"
+        out = []
+        for oid, o in self.ctl.orders.items():
+            if o["picked"] is None:
+                out.append({"id": oid, "age": round(self.clock.now() - o["arrive"]),
+                            "lines": [{"sku": s, "units": u, "pod": self.ctl.slotting[s],
+                                       "where": where.get((oid, s), "picked")} for s, u in o["lines"]]})
+        return out
+
+    def _kpi(self):
+        resp = sorted(o["picked"] - o["arrive"] for o in self.ctl.orders.values() if o["picked"] is not None)
+        picked = [t for t in self.ctl.trips + list(self.ctl.active.values()) if t.pick_end is not None]
+        n = len(resp)
+        return {"done": n, "open": len(self.ctl.orders) - n,
+                "per_hour": round(3600 * n / self.run_s) if self.run_s >= 60 else None,
+                "mean_s": round(statistics.mean(resp)) if n else None,
+                "p95_s": round(resp[math.ceil(0.95 * n) - 1]) if n else None,
+                "trips": len(picked),
+                "lines_per_trip": round(statistics.mean(len(t.lines) for t in picked), 1) if picked else None}
