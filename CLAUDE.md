@@ -11,6 +11,6 @@
 ## How to work with me
 - I'm new to terminal and Git; I'm experienced in CAD. Give me numbered steps with exact commands and what I should see.
 - On my Mac it's `python3` and `python3 -m pip`. The project has a .venv.
-- I use GitHub Desktop: commit to a new branch and tell me when to push and open a pull request. Don't push yourself unless I say so.
+- Handle Git yourself: commit to a new branch for each step, then push it, open the pull request and merge it once the tests pass (I OK'd this after step 1). I use GitHub Desktop to look at the result. Never force-push or commit straight to master.
 - Ask before installing anything big (Homebrew packages, toolchains).
 - Keep Python dependencies minimal (stdlib + simpy where possible).

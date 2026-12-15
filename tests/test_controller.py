@@ -5,13 +5,13 @@ from unittest import mock
 from controller import adg, motion
 from controller.clock import SimClock
 from controller.core import Controller
-from controller.simulate import NO_NOISE, Deadlock, Noise, run, violations
+from controller.simulate import Deadlock, run
 from controller.source import PoissonSource
+from controller.virtual import NO_NOISE, Noise
 from warehouse import config as C, fleet as F
 from warehouse.layout import PICK, PODS
 from warehouse.orders import get_slotting
 from warehouse.twin import poisson_orders
-from warehouse.validate import check
 
 
 class LayoutCase(unittest.TestCase):
@@ -49,17 +49,13 @@ class Motion(LayoutCase):
             self.assertEqual(motion.heading_between(PICK, node), motion.WEST)
 
     def test_driving_the_turns_reaches_the_planned_nodes(self):
-        """Replay only what a robot is told (turns and 'next stop') from its dock."""
-        ctl = run(2, 40, 200, 3, NO_NOISE)
-        step = {0: (1, 0), 90: (0, -1), 180: (-1, 0), 270: (0, 1)}
-        for robot, (x, y) in zip(ctl["robots"], C.DOCKS):
-            heading = motion.DOCK_HEADING
-            for act, _, _ in robot.log:
-                if act.op == "move":
-                    heading = (heading + act.turn) % 360
-                    d = 0.5 if PICK in (act.a, act.b) else 1
-                    x, y = x + d * step[heading][0], y + d * step[heading][1]
-                    self.assertEqual((x, y), F.node_xy(act.b))
+        """Virtual robots steer only by the turns they're told, so ending up where the
+        controller thinks they are means the turns were right."""
+        r = run(2, 40, 200, 3, NO_NOISE)
+        for robot in r["robots"]:
+            self.assertGreater(len(robot.log), 50)
+            self.assertEqual(robot.node, r["controller"].here[robot.rid])
+            self.assertEqual(robot.heading, r["controller"].graph.heading[robot.rid])
 
 
 class DependencyGraph(LayoutCase):
@@ -251,14 +247,12 @@ class Source(unittest.TestCase):
 
 
 class EndToEnd(LayoutCase):
-    ROUGH = Noise(spread=0.8, stall_chance=0.05, stall_s=(5, 120), delay_s=(0, 2.0))
+    ROUGH = Noise(spread=0.8, stall_chance=0.05, stall_s=(5, 120), delay_s=(0, 0.8), drops_per_hr=40)
 
     def assert_clean(self, r, n_orders):
         self.assertEqual(sum(o["picked"] is not None for o in r["controller"].orders.values()), n_orders)
-        rep = check(r["executed"], exact_timing=False)
-        self.assertEqual(rep["problems"], [])
-        self.assertEqual(violations(rep), 0)
-        self.assertEqual(rep["trips"], r["trips"])
+        self.assertEqual((r["collisions"], r["shared_pods"], r["problems"]), (0, 0, []))
+        self.assertEqual(r["report"]["trips"], r["trips"])
         self.assertEqual(r["plan_failures"], 0)
 
     def test_hundreds_of_orders_without_collisions_or_deadlocks(self):
@@ -280,9 +274,8 @@ class EndToEnd(LayoutCase):
             return real(graph, rid)
         with mock.patch.object(adg.Graph, "releasable", reckless):
             r = run(4, 100, 300, 1)
-        rep = check(r["executed"], exact_timing=False)
-        self.assertGreater(rep["node_conflicts"], 0)
-        self.assertGreater(rep["clearance_conflicts"], 0)
+        self.assertGreater(r["report"]["node_conflicts"], 0)
+        self.assertGreater(r["report"]["clearance_conflicts"], 0)
 
     def test_a_real_deadlock_is_reported(self):
         with mock.patch.object(adg.Graph, "releasable", lambda graph, rid: None):
@@ -292,8 +285,8 @@ class EndToEnd(LayoutCase):
     def test_lookahead_keeps_a_lone_robot_rolling(self):
         """With 1 robot nothing is in the way, so it should never pause between moves."""
         def pauses(lookahead):
-            log = run(1, 30, 60, 1, Noise(0.25, 0), lookahead=lookahead)["robots"][0].log
-            return sum(b[0].op == a[0].op == "move" and b[0].trip is a[0].trip and b[1] - a[2] > 1e-6
+            log = run(1, 30, 60, 1, Noise(0.25, 0, drops_per_hr=0), lookahead=lookahead)["robots"][0].log
+            return sum(a.op == b.op == "move" and a.b != PICK and b.start - a.end > 1e-6
                        for a, b in zip(log, log[1:]))
         self.assertGreater(pauses(1), 0)
         self.assertEqual(pauses(3), 0)

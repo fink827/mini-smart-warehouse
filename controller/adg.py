@@ -32,13 +32,14 @@ INF = float("inf")
 
 class Action:
     """One thing a robot does. `ts`/`te` are planned ticks; they only fix the order."""
-    __slots__ = ("rid", "seq", "op", "a", "b", "ts", "te", "turn", "until", "trip",
+    __slots__ = ("rid", "seq", "op", "a", "b", "ts", "te", "turn", "until", "heading", "trip",
                  "units", "state", "deps", "blocks")
 
     def __init__(self, rid, seq, op, a, b, ts, te, trip):
         self.rid, self.seq, self.op, self.a, self.b = rid, seq, op, a, b
         self.ts, self.te, self.trip = ts, te, trip
         self.turn, self.until = 0, None     # moves only, see motion.py
+        self.heading = None                 # which way the robot faces when it starts this
         self.units = None                   # picks only, known when the pick starts
         self.state = PLANNED
         self.deps = set()                   # other robots' actions that must finish first
@@ -87,6 +88,7 @@ class Graph:
             if kind == "wait":
                 continue
             act = Action(rid, self._seq[rid], kind, a, b, ts, te, trip)
+            act.heading = self.heading[rid]
             self._seq[rid] += 1
             actions.append(act)
             if kind == "move":

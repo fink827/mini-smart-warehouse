@@ -1,0 +1,267 @@
+"""Virtual robots: they speak the real protocol and drive a virtual floor.
+
+A virtual robot knows only what a real one would: turn, follow the line, lift. It works
+out where it ends up from its own turns, and that log (not the controller's opinion) is
+what warehouse/validate.py gets to judge. They can be slow, get stuck, and lose Wi-Fi.
+"""
+import random
+from collections import namedtuple
+
+from warehouse import config as C, fleet as F
+from warehouse.layout import PICK
+from . import protocol as P
+from .motion import DOCK_HEADING, heading_between
+
+RECONNECT_S = 1.0
+
+# One finished action: where it started and ended, and when. `robot` is who did it.
+# `seq` is its number (None for the picker's work).
+Did = namedtuple("Did", "robot op a b start end seq")
+
+
+class Noise:
+    """How far the virtual robots and the picker stray from config.py's timings."""
+
+    def __init__(self, spread=0.25, stall_chance=0.01, stall_s=(5, 30), delay_s=(0.005, 0.15), drops_per_hr=6):
+        self.spread = spread                # std. dev. of the log of each duration
+        self.stall_chance = stall_chance    # chance per action of getting stuck for a while
+        self.stall_s = stall_s
+        self.delay_s = delay_s              # network delay of each message
+        self.drops_per_hr = drops_per_hr    # how often each robot loses its Wi-Fi
+
+    def stretch(self, rng, seconds):
+        if self.spread:
+            seconds *= rng.lognormvariate(0, self.spread)
+        if rng.random() < self.stall_chance:
+            seconds += rng.uniform(*self.stall_s)
+        return seconds
+
+
+NO_NOISE = Noise(0, 0, (0, 0), (0, 0), 0)
+
+
+class VirtualRobot:
+    """Call connected(link) / received(link, line) / closed(link), as for FleetServer.
+    `connect(robot)` is called whenever it wants a new connection."""
+
+    def __init__(self, rid, node, clock, connect, noise=NO_NOISE, seed=1):
+        self.rid, self.clock, self.connect, self.noise = rid, clock, connect, noise
+        self.rng = random.Random(f"robot/{seed}/{rid}")
+        self.node, self.heading = node, DOCK_HEADING
+        self.log = []
+        self.battery = 7.8
+        self.link = None
+        self._run = 0               # bumping this cancels the scheduled finish
+        self._power_up()
+
+    def _power_up(self):
+        self.session, self.done = None, -1
+        self.queue = []             # queue[0] is the action being done
+        self.going = False          # allowed to move
+        self.left = None            # seconds still needed for queue[0], None if not started
+        self.started = None         # when queue[0] was started
+        self._run += 1
+        self._since = None          # running since
+        self.jam = None             # set to a reason to make the next action fail
+        self.err = None             # why it is waiting for help
+
+    @property
+    def moving(self):
+        return self._since is not None
+
+    # ------------------------------------------------------------ connection
+    def connected(self, link):
+        self.link, self.heard = link, self.clock.now()
+        link.send(P.encode("hello", robot=self.rid, session=self.session, done=self.done, err=self.err))
+        self.clock.call_later(P.FAILSAFE_S, self._failsafe, link)
+
+    def closed(self, link):
+        if link is self.link:
+            self.link = None
+            self._pause()
+            self.clock.call_later(RECONNECT_S, self.connect, self)
+
+    def _failsafe(self, link):
+        if link is not self.link:
+            return
+        silent = self.clock.now() - self.heard
+        if silent >= P.FAILSAFE_S - 1e-6:
+            link.close()
+            self.closed(link)
+        else:
+            self.clock.call_later(P.FAILSAFE_S - silent, self._failsafe, link)
+
+    def received(self, link, line):
+        if link is not self.link:
+            return
+        self.heard = self.clock.now()
+        msg = P.decode(line, P.FROM_MAC)
+        kind = msg["t"]
+        if kind == "welcome":
+            if msg["session"] != self.session:
+                self._pause()
+                self.session, self.done, self.queue, self.left = msg["session"], -1, [], None
+        elif kind == "clear":
+            self.err = None
+        elif self.err is not None and kind in ("act", "go"):
+            pass                    # not until a person has helped
+        elif kind == "act":
+            if msg["seq"] > self.done and all(a["seq"] != msg["seq"] for a in self.queue):
+                self.queue.append(msg)
+                self._work()
+        elif kind == "go":
+            self.going = True
+            self._work()
+        elif kind == "stop":
+            self._pause()
+        elif kind == "ping":
+            link.send(P.encode("state", battery=round(self.battery, 2), queue=len(self.queue)))
+
+    def restart(self):
+        """Power off and on: it forgets everything, but stays where it is."""
+        link, self.link = self.link, None
+        self._power_up()
+        if link is not None:
+            link.close()
+        self.clock.call_later(RECONNECT_S, self.connect, self)
+
+    def put_back(self, fault):
+        """A person puts the robot where the server's fault message says. Anything it had
+        finished without the Mac hearing about it is undone, and will be done again."""
+        self.node, self.heading = fault["node"], fault["heading"]
+        self.log = [d for d in self.log if d.seq < fault["seq"]]
+
+    # ------------------------------------------------------------ driving
+    def _pause(self):
+        self.going = False
+        if self.moving:
+            self.left -= self.clock.now() - self._since
+            self._since = None
+            self._run += 1
+
+    def _work(self):
+        if not self.going or self.moving or not self.queue:
+            return
+        if self.left is None:
+            self.started = self.clock.now()
+            self.left = self._seconds(self.queue[0])
+        self._since = self.clock.now()
+        self._run += 1
+        self.clock.call_later(self.left, self._finish, self._run)
+
+    def _seconds(self, act):
+        if act["op"] == "move":
+            s = (abs(act["turn"]) / 90 * C.TURN_SECONDS
+                 + F.edge_ticks(self.node, self._ahead(act)) * F.TICK)
+        else:
+            s = {"lift": C.LIFT_SECONDS, "lower": C.LOWER_SECONDS}[act["op"]]
+        return self.noise.stretch(self.rng, s)
+
+    def _ahead(self, act):
+        """The node the robot reaches by turning and following the line."""
+        heading = (self.heading + act["turn"]) % 360
+        found = [m for m, _ in F.fleet_neighbors(self.node) if heading_between(self.node, m) == heading
+                 and (m == PICK) == (act["until"] == "marker")]
+        if len(found) > 1 and self.node == PICK:
+            # Bay layout only: the line forks when leaving the pick point. Real robots will
+            # need tape that settles this; virtual ones may peek at `to`.
+            found = [m for m in found if list(m) == act["to"]]
+        if len(found) != 1:
+            raise RuntimeError(f"robot {self.rid} at {self.node} heading {heading} has no line to follow for {act}")
+        return found[0]
+
+    def _finish(self, run):
+        if run != self._run:
+            return
+        self._since = self.left = None
+        if self.jam:
+            self.err, self.jam = self.jam, None
+            seq = self.queue[0]["seq"]
+            self.queue, self.going = [], False
+            self.link.send(P.encode("err", seq=seq, why=self.err))
+            return
+        act = self.queue.pop(0)
+        a = self.node
+        if act["op"] == "move":
+            self.node = self._ahead(act)
+            self.heading = (self.heading + act["turn"]) % 360
+        self.log.append(Did(self.rid, act["op"], a, self.node, self.started, self.clock.now(), act["seq"]))
+        self.done = act["seq"]
+        self.link.send(P.encode("done", seq=act["seq"]))
+        self._work()
+
+
+class VirtualPicker:
+    """A person at the packing station who works at config.py's pace, more or less."""
+
+    def __init__(self, clock, noise=NO_NOISE, seed=1):
+        self.clock, self.noise = clock, noise
+        self.rng = random.Random(f"picker/{seed}")
+        self.server = None
+        self.log = []
+
+    def start(self, act):
+        s = self.noise.stretch(self.rng, C.PICK_SECONDS_BASE + C.PICK_SECONDS_PER_UNIT * act.units)
+        self.clock.call_later(s, self._finish, act.rid, self.clock.now())
+
+    def _finish(self, rid, start):
+        self.log.append(Did(rid, "pick", PICK, PICK, start, self.clock.now(), None))
+        self.server.picked(rid)
+
+
+class MemoryNetwork:
+    """Connections between virtual robots and a FleetServer without real sockets, so that
+    they run in simulated time. Messages arrive late but in order, as with TCP."""
+
+    def __init__(self, clock, server, noise=NO_NOISE, seed=1):
+        self.clock, self.server, self.noise = clock, server, noise
+        self.rng = random.Random(f"network/{seed}")
+        self.drops = 0
+
+    def connect(self, robot):
+        at_robot, at_server = MemoryLink(self, robot), MemoryLink(self, self.server)
+        at_robot.other, at_server.other = at_server, at_robot
+        self.server.connected(at_server)
+        robot.connected(at_robot)
+        if self.noise.drops_per_hr:
+            self.clock.call_later(self.rng.expovariate(self.noise.drops_per_hr / 3600), self._drop, at_robot)
+
+    def _drop(self, link):
+        if link.open:
+            self.drops += 1
+            link.cut()
+
+
+class MemoryLink:
+    """One end of a connection. `owner` gets what the other end sends."""
+
+    def __init__(self, network, owner):
+        self.network, self.owner, self.other = network, owner, None
+        self.open, self._last = True, 0.0
+
+    def cut(self):
+        """Wi-Fi gone: nothing arrives any more and neither side is told."""
+        self.open = self.other.open = False
+
+    def _later(self, fn, *args):
+        clock, net = self.network.clock, self.network
+        self._last = max(self._last, clock.now() + net.rng.uniform(*net.noise.delay_s))
+        clock.call_later(self._last - clock.now(), fn, *args)
+
+    def send(self, line):
+        if self.open:
+            self._later(self.other._arrive, line)
+
+    def _arrive(self, line):
+        if self.open:
+            self.owner.received(self, line)
+
+    def close(self):
+        if self.open:
+            self.open = False
+            self._later(self.other._hang_up)
+
+    def _hang_up(self):
+        if self.open:
+            self.open = False
+            self.owner.closed(self)

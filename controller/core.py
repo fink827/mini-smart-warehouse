@@ -55,6 +55,7 @@ class Controller:
         self.active = {}            # pod -> trip that has it (this is the pod lock)
         self.trips = []             # finished trips
         self.idle = set(range(n_robots))
+        self.available = set(range(n_robots))            # online and healthy, see set_available()
         self.here = dict(enumerate(docks(n_robots)))     # robot -> node where its last plan ended
         self.plan_failures = 0
         self.plans = {r: [] for r in range(n_robots)} if record else None
@@ -104,10 +105,18 @@ class Controller:
         self.queue.append(trip)
         return trip
 
+    def set_available(self, rid, yes):
+        """A robot that isn't available keeps its trip but is given nothing new."""
+        if yes:
+            self.available.add(rid)
+            self._advance()
+        else:
+            self.available.discard(rid)
+
     # ------------------------------------------------------------ dispatch
     def _advance(self):
         self._dispatch()
-        for rid in range(self.n_robots):
+        for rid in sorted(self.available):
             while (act := self.graph.releasable(rid)) is not None:
                 if act.op == "pick":
                     self._start_pick(act)
@@ -116,7 +125,8 @@ class Controller:
 
     def _dispatch(self):
         for trip in list(self.queue):
-            if not self.idle:
+            free = self.idle & self.available
+            if not free:
                 return
             if trip.pod in self.active:
                 continue
@@ -124,7 +134,9 @@ class Controller:
             # A robot parked under the pod has to be the one to take it: nobody else fits there.
             under = [r for r in self.idle if self.here[r] == node]
             dist = F.lower_bound(node, False)
-            rid = under[0] if under else min(self.idle, key=lambda r: (dist[self.here[r]], r))
+            rid = under[0] if under else min(free, key=lambda r: (dist[self.here[r]], r))
+            if rid not in free:
+                continue
             if self._start_trip(rid, trip):
                 self.queue.remove(trip)
             elif not self._retrying:
