@@ -43,11 +43,11 @@ class Trip:
 
 class Controller:
     def __init__(self, slotting, n_robots, clock, send, on_event=None, station="aisle",
-                 lookahead=3, late_pooling=True, record=False):
+                 lookahead=3, late_pooling=True, record=False, real_turns=True):
         F.set_station(station)      # fleet.py keeps the layout globally: one controller at a time
         self.slotting, self.n_robots, self.clock, self.send = slotting, n_robots, clock, send
         self.on_event = on_event or (lambda kind, info: None)
-        self.station, self.late_pooling = station, late_pooling
+        self.station, self.late_pooling, self.real_turns = station, late_pooling, real_turns
         self.res = F.Reservations()
         self.graph = Graph(lookahead)
         self.orders = {}            # order id -> dict
@@ -156,7 +156,8 @@ class Controller:
         steps = F.plan(self.res, rid, self.here[rid], t0, [
             F.Leg(node, False, F.LIFT, "lift"),
             F.Leg(PICK, True, F.pick_ticks(trip.units), "pick"),
-            F.Leg(node, True, F.LOWER, "lower")])
+            F.Leg(node, True, F.LOWER, "lower")],
+            heading=self.graph.heading[rid] if self.real_turns else None)
         if steps is None:
             self.res.park_at(rid, self.here[rid], t0)
             self.plan_failures += 1
@@ -186,8 +187,11 @@ class Controller:
         """Robot `rid` finished action `seq` (for a pick: the picker finished)."""
         act = self.graph.complete(rid, seq)
         trip = act.trip
+        self.on_event("action", {"robot": rid, "seq": seq, "op": act.op, "from": act.a, "to": act.b, "turn": act.turn})
         if act.op == "pick":
             trip.pick_end = self.clock.now()
+            self.on_event("picked", {"trip": trip.id, "robot": rid, "pod": trip.pod, "units": act.units,
+                                     "seconds": trip.pick_end - trip.pick_start})
             for oid in sorted(trip.orders):
                 order = self.orders[oid]
                 order["open"] -= 1

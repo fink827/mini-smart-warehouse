@@ -6,3 +6,7 @@ results/
 
 # Wi-Fi password
 firmware/robot/secrets.h
+
+# Written by the controller
+logs/
+backups/

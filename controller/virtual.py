@@ -151,7 +151,7 @@ class VirtualRobot:
 
     def _seconds(self, act):
         if act["op"] == "move":
-            s = (abs(act["turn"]) / 90 * C.TURN_SECONDS
+            s = (F.turn_seconds(act["turn"])
                  + F.edge_ticks(self.node, self._ahead(act)) * F.TICK)
         else:
             s = {"lift": C.LIFT_SECONDS, "lower": C.LOWER_SECONDS}[act["op"]]

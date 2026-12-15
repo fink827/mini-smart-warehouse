@@ -41,3 +41,13 @@ Then start it normally and give it one move. If a wheel runs backwards, swap its
 ## Floor
 
 Run every tape line about 50 mm past the outermost crossings. The line sensor sits ahead of the wheels, so at the edge of the grid it otherwise has nothing to follow for the last few centimetres. In simulation this cuts the stopping error from 5.3 to 2.2 mm, and 99% of stops are within 0.8 degrees instead of 4.1.
+
+## Calibration
+
+Once robot 0 follows lines reliably, measure its real timings. From the project folder:
+
+```bash
+.venv/bin/python3 -m controller.calibrate
+```
+
+It tells you what to put where, drives about four laps, shows the old and new numbers and asks before changing `warehouse/config.py`. The old file is kept in `backups/`. Add `--virtual` to rehearse without a robot. Picking times need at least 10 picks confirmed with the dashboard's Picked button; afterwards run it with `--picks-only`.

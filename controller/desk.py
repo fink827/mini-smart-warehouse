@@ -158,7 +158,7 @@ class Desk:
                 drive = self._drive[rid] = [act.seq, 0.0]
             elif online and self.running:
                 drive[1] += dt
-            turn_s = abs(act.turn) / 90 * C.TURN_SECONDS
+            turn_s = F.turn_seconds(act.turn)
             turned = min(1.0, drive[1] / turn_s) if turn_s else 1.0
             driven = min(0.95, max(0.0, drive[1] - turn_s) / (F.edge_ticks(act.a, act.b) * F.TICK))
             heading += act.turn * turned
