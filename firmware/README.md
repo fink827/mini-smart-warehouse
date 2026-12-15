@@ -17,6 +17,12 @@ Test on the Mac, no robot needed:
 sh firmware/test/run.sh
 ```
 
+Compile for the board (needs `arduino-cli` with `esp32:esp32@3.3.13`, and `robot/secrets.h` from the next section):
+
+```bash
+arduino-cli compile -b esp32:esp32:adafruit_feather_esp32_v2 firmware/robot
+```
+
 ## Before the first upload
 
 1. Copy `robot/secrets.example.h` to `robot/secrets.h` and fill in your Wi-Fi, the Mac's address and the robot's number. Git ignores that file.

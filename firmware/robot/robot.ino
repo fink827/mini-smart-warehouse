@@ -13,7 +13,6 @@ constexpr uint32_t TICK_US = 5000;
 constexpr int LINE_TIMEOUT_US = 2500;
 constexpr int PWM_HZ = 20000, PWM_BITS = 10, SERVO_HZ = 50, SERVO_BITS = 14;
 
-// Arduino declares every function just above the first one, so types they use come first.
 struct Encoder {
   int a, b;
   volatile long count;
@@ -146,6 +145,19 @@ void set_servo(float lift) {
   ledcWrite(PIN_SERVO, uint32_t(us * SERVO_HZ * (1 << SERVO_BITS) / 1e6f));
 }
 
+float battery() { return analogReadMilliVolts(PIN_BATTERY) / 1000.0f * BATTERY_DIVIDER; }
+
+// For setting white_us, black_us and the encoder directions: motors stay off.
+void sensor_readings() {
+  for (;;) {
+    float us[wh::SENSORS];
+    read_line(us);
+    Serial.printf("line %4.0f %4.0f %4.0f %4.0f %4.0f   wheels %ld %ld   battery %.2f V\n", us[0], us[1], us[2], us[3],
+                  us[4], left_wheel.count, right_wheel.count, battery());
+    delay(200);
+  }
+}
+
 // ------------------------------------------------------------------ main program
 void setup() {
   Serial.begin(115200);
@@ -169,19 +181,6 @@ void setup() {
   to_mac = xQueueCreate(16, sizeof(Note));
   xTaskCreatePinnedToCore(network_task, "network", 8192, nullptr, 1, nullptr, 0);   // loop() runs on core 1
 }
-
-// For setting white_us, black_us and the encoder directions: motors stay off.
-void sensor_readings() {
-  for (;;) {
-    float us[wh::SENSORS];
-    read_line(us);
-    Serial.printf("line %4.0f %4.0f %4.0f %4.0f %4.0f   wheels %ld %ld   battery %.2f V\n", us[0], us[1], us[2], us[3],
-                  us[4], left_wheel.count, right_wheel.count, battery());
-    delay(200);
-  }
-}
-
-float battery() { return analogReadMilliVolts(PIN_BATTERY) / 1000.0f * BATTERY_DIVIDER; }
 
 void loop() {
   static uint32_t last = micros();
