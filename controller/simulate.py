@@ -1,157 +1,120 @@
-"""Drive the controller with simulated robots that are late, uneven and sometimes stuck.
+"""Run the whole system in simulated time: controller, server, protocol, virtual robots.
 
     python3 -m controller.simulate                         # 2 robots, 300 orders
-    python3 -m controller.simulate --robots 4 --rate 300 --station bay
+    python3 -m controller.simulate --robots 4 --rate 300
 
-Every robot keeps its own log of what it really did and when. That log, not the
-controller's opinion, is what goes through warehouse/validate.py afterwards.
+Nothing here uses real time or real sockets, so an hour of work takes a few seconds.
+controller/live.py runs the same thing in real time over TCP.
 """
 import argparse
-import random
 import statistics
 
-from warehouse import config as C, fleet as F
+from warehouse import fleet as F
+from warehouse.layout import PODS
 from warehouse.orders import get_slotting
+from warehouse.twin import docks
 from warehouse.validate import check
 from .clock import SimClock
-from .core import Controller
+from .server import FleetServer
 from .source import PoissonSource
+from .virtual import MemoryNetwork, Noise, VirtualPicker, VirtualRobot
 
 
 class Deadlock(RuntimeError):
     pass
 
 
-class Noise:
-    """How far the simulated robots stray from config.py's timings."""
-
-    def __init__(self, spread=0.25, stall_chance=0.01, stall_s=(5, 30), delay_s=(0.005, 0.15)):
-        self.spread = spread                # std. dev. of the log of each duration
-        self.stall_chance = stall_chance    # chance per action that the robot gets stuck for a while
-        self.stall_s = stall_s
-        self.delay_s = delay_s              # network delay of each message
-
-
-NO_NOISE = Noise(0, 0, (0, 0), (0, 0))
-
-
-class SimRobot:
-    def __init__(self, rid, clock, report, noise, seed, planned_turns=False):
-        self.rid, self.clock, self.report, self.noise = rid, clock, report, noise
-        self.planned_turns = planned_turns  # True: charge turns as fleet.py does, not as really driven
-        self.rng = random.Random(f"{seed}/{rid}")
-        self.queue, self.busy = [], False
-        self.log = []                       # (action, real start, real end)
-        self._arrives = [0.0, 0.0]          # messages in each direction stay in order, as on TCP
-
-    def _deliver(self, direction, fn, *args):
-        at = max(self.clock.now() + self.rng.uniform(*self.noise.delay_s), self._arrives[direction])
-        self._arrives[direction] = at
-        self.clock.call_later(at - self.clock.now(), fn, *args)
-
-    def send(self, act):
-        self._deliver(0, self._receive, act)
-
-    def _receive(self, act):
-        self.queue.append(act)
-        if not self.busy:
-            self._next()
-
-    def _seconds(self, act):
-        if act.op == "move":
-            travel = F.edge_ticks(act.a, act.b) * F.TICK
-            if self.planned_turns:
-                s = (act.te - act.ts) * F.TICK
-            else:
-                s = travel + abs(act.turn) / 90 * C.TURN_SECONDS
-        elif act.op == "pick":
-            s = C.PICK_SECONDS_BASE + C.PICK_SECONDS_PER_UNIT * act.units
-        else:
-            s = C.LIFT_SECONDS if act.op == "lift" else C.LOWER_SECONDS
-        if self.noise.spread:
-            s *= self.rng.lognormvariate(0, self.noise.spread)
-        if self.rng.random() < self.noise.stall_chance:
-            s += self.rng.uniform(*self.noise.stall_s)
-        return s
-
-    def _next(self):
-        self.busy = bool(self.queue)
-        if self.busy:
-            act = self.queue.pop(0)
-            self.clock.call_later(self._seconds(act), self._finish, act, self.clock.now())
-
-    def _finish(self, act, start):
-        self.log.append((act, start, self.clock.now()))
-        self._deliver(1, self.report, self.rid, act.seq)
-        self._next()
-
-
 class Executed:
-    """What the robots really did, in the form validate.check() reads: each trip's
+    """What robots and picker really did, in the form validate.check() reads: each trip's
     actions as steps in (fractional) ticks, with a wait wherever a robot stood still.
-    A move is counted as occupying both its nodes from start to finish."""
+    Built from their own logs only. A move counts as occupying both its nodes throughout."""
 
-    def __init__(self, robots, station, end_s):
+    def __init__(self, robots, picker, station, end_s):
         self.n_robots, self.station = len(robots), station
         self.env = type("Env", (), {"now": end_s})
         self.plans = {}
-        for r in robots:
-            trips, current = [], None
-            for act, start, end in r.log:
-                ts, te = start / F.TICK, end / F.TICK
-                if act.trip is not current:
-                    current = act.trip
-                    trips.append({"pod": act.trip.pod, "visit": act.trip.id, "steps": []})
-                steps = trips[-1]["steps"]
+        pod_at = {node: pod for pod, node in PODS.items()}
+        for robot in robots:
+            trips, steps = [], []
+            log = robot.log + [d for d in picker.log if d.robot == robot.rid]
+            for d in sorted(log, key=lambda d: d.start):
+                ts, te = d.start / F.TICK, d.end / F.TICK
                 if steps and steps[-1][4] < ts:
-                    steps.append(("wait", act.a, act.a, steps[-1][4], ts, 0))
-                steps.append((act.op, act.a, act.b, ts, te, 0, 0))
+                    steps.append(("wait", steps[-1][2], steps[-1][2], steps[-1][4], ts, 0))
+                steps.append((d.op, d.a, d.b, ts, te, 0, 0))
+                if d.op == "lower":
+                    lifted = next(s[1] for s in steps if s[0] == "lift")
+                    trips.append({"pod": pod_at[lifted], "steps": steps})
+                    steps = []
             if trips:
-                self.plans[r.rid] = trips
+                self.plans[robot.rid] = trips
 
 
-def run(n_robots=2, n_orders=300, rate_per_hr=200, seed=1, noise=None, station="aisle",
-        slotting="abc", lookahead=3, late_pooling=True, planned_turns=False):
-    """Run until `n_orders` are picked and every pod is home. Raises Deadlock if that
-    stops making progress. Returns metrics, the controller and the executed log."""
-    noise = noise or Noise()
-    clock = SimClock()
-    robots = []
-    ctl = Controller(get_slotting(slotting, seed), n_robots, clock, lambda rid, act: robots[rid].send(act),
-                     station=station, lookahead=lookahead, late_pooling=late_pooling, record=True)
-    robots += [SimRobot(r, clock, ctl.done, noise, seed, planned_turns) for r in range(n_robots)]
-    source = PoissonSource(clock, ctl.add_order, rate_per_hr, seed, limit=n_orders)
-    still_since = None      # since when there has been work but no robot moving
-    while source.sent < n_orders or not ctl.finished():
-        if not clock.step():
-            raise Deadlock(f"nothing left to happen at t={clock.now():.0f}s, "
-                           f"{len(ctl.queue)} trips waiting, {len(ctl.active)} under way")
-        if ctl.finished() or any(r.busy for r in robots):
-            still_since = None
-        elif still_since is None:
-            still_since = clock.now()
-        elif clock.now() - still_since > 60:    # far longer than any message or planning retry takes
-            raise Deadlock(f"work left, but every robot has stood still for a minute at t={clock.now():.0f}s")
+def results(server, robots, picker):
+    """Metrics of a finished run, plus the checker's verdict on what was really driven."""
+    ctl = server.ctl
     resp = sorted(o["picked"] - o["arrive"] for o in ctl.orders.values())
+    report = check(Executed(robots, picker, ctl.station, server.clock.now()), exact_timing=False)
     return {
-        "orders": len(resp), "trips": len(ctl.trips), "hours": clock.now() / 3600,
+        "orders": len(resp), "trips": len(ctl.trips), "hours": server.clock.now() / 3600,
         "resp_mean_min": statistics.mean(resp) / 60,
         "resp_p95_min": resp[int(0.95 * (len(resp) - 1))] / 60,
         "late_lines": sum(t.late_lines for t in ctl.trips),
         "plan_failures": ctl.plan_failures,
-        "controller": ctl, "robots": robots,
-        "executed": Executed(robots, station, clock.now()),
+        "collisions": report["node_conflicts"] + report["clearance_conflicts"] + report["station_conflicts"],
+        "shared_pods": report["pod_conflicts"], "problems": report["problems"], "report": report,
+        "server": server, "controller": ctl, "robots": robots, "picker": picker,
     }
 
 
-def violations(report):
-    """Total number of rule violations in a validate.check() report."""
-    return (report["node_conflicts"] + report["pod_conflicts"] + report["station_conflicts"]
-            + report["clearance_conflicts"] + len(report["problems"]))
+def run(n_robots=2, n_orders=300, rate_per_hr=200, seed=1, noise=None, station="aisle",
+        slotting="abc", on_event=None, hook=None, **controller_options):
+    """Run until `n_orders` are picked and every pod is home. Raises Deadlock if that stops
+    making progress. `hook(server, robots, clock)` can schedule trouble beforehand."""
+    noise = noise or Noise()
+    clock = SimClock()
+    picker = VirtualPicker(clock, noise, seed)
+    server = picker.server = FleetServer(get_slotting(slotting, seed), n_robots, clock, picker, on_event,
+                                         station=station, **controller_options)
+    net = MemoryNetwork(clock, server, noise, seed)
+    robots = [VirtualRobot(r, node, clock, net.connect, noise, seed) for r, node in enumerate(docks(n_robots))]
+    for robot in robots:
+        net.connect(robot)
+    source = PoissonSource(clock, server.ctl.add_order, rate_per_hr, seed, limit=n_orders)
+    if hook:
+        hook(server, robots, clock)
+    still_since = None      # since when there has been work but nobody doing any
+    waiting = False         # for a person to help a robot
+    while source.sent < n_orders or not server.ctl.finished():
+        clock.step()
+        picking = any(t.pick_start is not None and t.pick_end is None for t in server.ctl.active.values())
+        helped, waiting = waiting and not server.faults, bool(server.faults)
+        if server.ctl.finished() or picking or helped or any(r.moving for r in robots):
+            still_since = None
+        elif still_since is None:
+            still_since = clock.now()
+        # A minute is far longer than reconnecting or replanning takes; a person may need more.
+        elif clock.now() - still_since > (600 if server.faults else 60):
+            raise Deadlock(f"work left, but nothing is moving at t={clock.now():.0f}s; "
+                           f"faults: {server.faults}")
+    return {**results(server, robots, picker), "drops": net.drops}
+
+
+def print_report(r):
+    print(f"  pod trips:             {r['trips']}")
+    print(f"  order response time:   {r['resp_mean_min']:.2f} min average, {r['resp_p95_min']:.2f} min 95th percentile")
+    print(f"  lines pooled late:     {r['late_lines']}")
+    if "drops" in r:
+        print(f"  Wi-Fi drop-outs:       {r['drops']}")
+    print(f"  collisions:            {r['collisions']}")
+    print(f"  shared pods:           {r['shared_pods']}")
+    print(f"  other rule violations: {len(r['problems'])}")
+    for p in r["problems"][:5]:
+        print(f"    {p}")
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Stress-test the fleet controller with simulated robots.")
+    ap = argparse.ArgumentParser(description="Stress-test the whole system in simulated time.")
     ap.add_argument("--robots", type=int, default=2)
     ap.add_argument("--orders", type=int, default=300)
     ap.add_argument("--rate", type=float, default=200, help="orders per hour")
@@ -159,18 +122,10 @@ def main():
     ap.add_argument("--station", choices=("aisle", "bay"), default="aisle")
     a = ap.parse_args()
     r = run(a.robots, a.orders, a.rate, a.seed, station=a.station)
-    rep = check(r["executed"], exact_timing=False)
     print(f"\n{a.robots} robots, {a.station} station, {r['orders']} orders at {a.rate:g}/hr "
           f"({r['hours']:.1f} simulated hours)")
-    print(f"  pod trips:             {r['trips']}")
-    print(f"  order response time:   {r['resp_mean_min']:.2f} min average, {r['resp_p95_min']:.2f} min 95th percentile")
-    print(f"  lines pooled late:     {r['late_lines']}")
-    print(f"  collisions:            {rep['node_conflicts'] + rep['clearance_conflicts'] + rep['station_conflicts']}")
-    print(f"  shared pods:           {rep['pod_conflicts']}")
-    print(f"  other rule violations: {len(rep['problems'])}")
-    for p in rep["problems"][:5]:
-        print(f"    {p}")
-    return 1 if violations(rep) else 0
+    print_report(r)
+    return 1 if r["collisions"] or r["shared_pods"] or r["problems"] else 0
 
 
 if __name__ == "__main__":
