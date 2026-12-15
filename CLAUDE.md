@@ -1,0 +1,16 @@
+# Mini Smart Warehouse
+
+## Project context
+- Tabletop Kiva-style warehouse on a 4 × 3 ft board, built as a resume/LinkedIn project (I'm an Industrial & Systems Engineering student at UF). Small robots follow black tape on a white board, drive under shelf pods, lift them and bring them to a packing station. It must look polished.
+- Floor: 7 × 6 tape grid, 160 mm spacing. 16 pods in four 2×2 blocks (A–D). Pick point on column 6 between rows 2 and 3 (a short tape mark crosses the line there). Config is in warehouse/config.py.
+- Robot hardware (not bought yet): Adafruit ESP32 Feather V2, TB6612 motor driver, 2× Pololu 100:1 HP 6V micro metal gearmotors with the magnetic encoder kit (12 CPR; check the exact gear ratio on Pololu's page), 40 × 7 mm wheels, 3/8" ball caster, Pololu QTR-MD-05RC line sensor (RC type), MG90D servo for the lift, 6× AA NiMH through a Pololu D36V28F5 5 V regulator. Robot ≤ 90 mm wide. Lift stroke ~10 mm.
+- The Mac runs the fleet manager. There's no Raspberry Pi.
+- What exists: a SimPy digital twin. warehouse/sim.py is the original model. warehouse/fleet.py is a space-time planner (reservation table, 0.4 s ticks, pick-point clearance). warehouse/twin.py is the traffic-aware twin with pod locking, Poisson orders and release policies including "pool". warehouse/validate.py is an independent collision checker. There are also experiments/ and 12 tests in tests/. Don't break any of it: `python3 -m unittest discover tests` must keep passing, and the README results must still reproduce.
+- Key results so far (placeholder timings): pooling orders at the pod is the best release policy. Keep ABC slotting. The packing station stays on the aisle for 2 robots and moves to a bay one cell east at 3–4 robots.
+
+## How to work with me
+- I'm new to terminal and Git; I'm experienced in CAD. Give me numbered steps with exact commands and what I should see.
+- On my Mac it's `python3` and `python3 -m pip`. The project has a .venv.
+- I use GitHub Desktop: commit to a new branch and tell me when to push and open a pull request. Don't push yourself unless I say so.
+- Ask before installing anything big (Homebrew packages, toolchains).
+- Keep Python dependencies minimal (stdlib + simpy where possible).

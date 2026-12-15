@@ -12,17 +12,21 @@ from . import fleet as F
 from .layout import PODS, PICK, POD_SPOTS
 
 
-def check(tw):
-    """Check a recorded run, using the station layout that run was planned with."""
+def check(tw, exact_timing=True):
+    """Check a recorded run, using the station layout that run was planned with.
+
+    exact_timing=False is for runs on robots with uneven speeds (controller/): every
+    position, order and overlap rule still applies, but moves and lifts may take any
+    time instead of exactly the time in config.py."""
     saved = F.STATION
     F.set_station(getattr(tw, "station", "aisle"))
     try:
-        return _check(tw)
+        return _check(tw, exact_timing)
     finally:
         F.set_station(saved)
 
 
-def _check(tw):
+def _check(tw, exact_timing):
     from .twin import docks
     problems = []
     occ = defaultdict(list)          # node -> [(t0, t1, robot)]
@@ -49,12 +53,12 @@ def _check(tw):
                     if b not in dict(F.fleet_neighbors(a)):
                         problems.append(f"r{rid}: illegal move {a}->{b}")
                     turn = s[6]
-                    if te - ts - turn != F.edge_ticks(a, b):
+                    if exact_timing and te - ts - turn != F.edge_ticks(a, b):
                         problems.append(f"r{rid}: wrong travel time {a}->{b}")
                     if loaded and b in POD_SPOTS and b != pod_node:
                         problems.append(f"r{rid}: carried a pod through pod spot {b}")
                 elif kind == "lift":
-                    if a != pod_node or te - ts != F.LIFT:
+                    if a != pod_node or (exact_timing and te - ts != F.LIFT):
                         problems.append(f"r{rid}: bad lift {s}")
                     loaded, t_lift = True, ts
                 elif kind == "pick":
