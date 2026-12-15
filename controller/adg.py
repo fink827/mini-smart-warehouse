@@ -32,7 +32,7 @@ INF = float("inf")
 
 class Action:
     """One thing a robot does. `ts`/`te` are planned ticks; they only fix the order."""
-    __slots__ = ("rid", "seq", "op", "a", "b", "ts", "te", "turn", "until", "heading", "trip",
+    __slots__ = ("rid", "seq", "op", "a", "b", "ts", "te", "turn", "until", "heading", "up", "trip",
                  "units", "state", "deps", "blocks")
 
     def __init__(self, rid, seq, op, a, b, ts, te, trip):
@@ -40,6 +40,7 @@ class Action:
         self.ts, self.te, self.trip = ts, te, trip
         self.turn, self.until = 0, None     # moves only, see motion.py
         self.heading = None                 # which way the robot faces when it starts this
+        self.up = False                     # carrying a pod while doing this
         self.units = None                   # picks only, known when the pick starts
         self.state = PLANNED
         self.deps = set()                   # other robots' actions that must finish first
@@ -80,7 +81,7 @@ class Graph:
         if steps[0][3] < self.frontier:
             raise RuntimeError(f"plan for robot {rid} starts at tick {steps[0][3]}, before the "
                                f"released frontier {self.frontier}")
-        visit, new, actions = self.last[rid], [], []
+        visit, new, actions, up = self.last[rid], [], [], False
         if steps[0][1] != visit.node:
             raise RuntimeError(f"plan for robot {rid} starts at {steps[0][1]}, but it is at {visit.node}")
         for s in steps:
@@ -88,7 +89,9 @@ class Graph:
             if kind == "wait":
                 continue
             act = Action(rid, self._seq[rid], kind, a, b, ts, te, trip)
-            act.heading = self.heading[rid]
+            act.heading, act.up = self.heading[rid], up
+            if kind in ("lift", "lower"):
+                up = kind == "lift"
             self._seq[rid] += 1
             actions.append(act)
             if kind == "move":

@@ -3,3 +3,6 @@ __pycache__/
 *.pyc
 results/
 .DS_Store
+
+# Wi-Fi password
+firmware/robot/secrets.h
