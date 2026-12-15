@@ -4,6 +4,9 @@
 // whose board has its own pull-up resistors), the battery needs one of 32 to 39 because the
 // other analog pins stop working when Wi-Fi is on, and 12 is left free because the board
 // won't start if something pulls it high.
+//
+// Power the encoders and the line sensor from the Feather's 3V pin, NOT from 5 V: their
+// outputs go as high as their supply, and more than 3.3 V damages the ESP32's pins.
 #pragma once
 
 // TB6612 motor driver. If a wheel turns the wrong way, swap its IN1 and IN2 here.

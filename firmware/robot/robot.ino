@@ -13,6 +13,13 @@ constexpr uint32_t TICK_US = 5000;
 constexpr int LINE_TIMEOUT_US = 2500;
 constexpr int PWM_HZ = 20000, PWM_BITS = 10, SERVO_HZ = 50, SERVO_BITS = 14;
 
+// Arduino declares every function just above the first one, so types they use come first.
+struct Encoder {
+  int a, b;
+  volatile long count;
+  volatile uint8_t last;
+};
+
 // ------------------------------------------------------------------ between the two tasks
 struct Note {
   enum Kind : uint8_t { LINE, CONNECTED, DISCONNECTED } kind;
@@ -80,11 +87,6 @@ void network_task(void*) {
 }
 
 // ------------------------------------------------------------------ encoders
-struct Encoder {
-  int a, b;
-  volatile long count;
-  volatile uint8_t last;
-};
 Encoder left_wheel{PIN_LEFT_A, PIN_LEFT_B, 0, 0}, right_wheel{PIN_RIGHT_A, PIN_RIGHT_B, 0, 0};
 
 void IRAM_ATTR on_edge(void* arg) {
