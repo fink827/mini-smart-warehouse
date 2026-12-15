@@ -56,7 +56,7 @@ def parse_release(policy):
 
 class Twin:
     def __init__(self, slotting, n_robots, release="none", order_done="trip",
-                 record=False, dispatch="nearest", station="aisle"):
+                 record=False, dispatch="nearest", station="aisle", real_turns=False):
         F.set_station(station)
         self.station = station
         self.env = simpy.Environment()
@@ -67,6 +67,7 @@ class Twin:
         self.order_done_rule = order_done   # "trip": pod returned (sim.py rule); "pick": last line picked
         self.dispatch_rule = dispatch
         self.record = record
+        self.heading = {r: F.DOCK_HEADING for r in range(n_robots)} if real_turns else None
 
         self.queue = []                 # visits waiting for a robot, FIFO
         self.pool = {}                  # pod -> waiting visit (pool policy)
@@ -200,7 +201,8 @@ class Twin:
             while True:
                 t0 = F.to_ticks(env.now)
                 self.res.release(rid)
-                steps = F.plan(self.res, rid, self.here[rid], t0, legs)
+                steps = F.plan(self.res, rid, self.here[rid], t0, legs,
+                               heading=self.heading and self.heading[rid])
                 if steps is not None:
                     break
                 self.plan_failures += 1
@@ -211,9 +213,11 @@ class Twin:
                     raise RuntimeError(f"robot {rid} has had no feasible route for {tries[rid]} tries "
                                        f"(deadlock) at t={env.now:.0f}s heading to pod {v['pod']}")
                 self.res.park_at(rid, self.here[rid], t0)   # stay put, retry shortly
-                yield env.timeout(5 * F.TICK)
+                yield env.timeout(F.to_ticks(2.0) * F.TICK)
             getattr(self, "_tries", {}).pop(rid, None)
             F.book_plan(self.res, rid, steps)
+            if self.heading:
+                self.heading[rid] = F.last_heading(self.heading[rid], steps)
             if self.record:
                 self.plans[rid].append({"steps": steps, "pod": v["pod"], "visit": v["id"]})
             self.res.prune(t0 - 50)
@@ -251,12 +255,13 @@ class Twin:
 
 # ===================================================================== runs
 def run_static(policy="abc", seed=1, n_orders=C.N_ORDERS, n_robots=C.N_ROBOTS, batch_size=1,
-               record=False, slotting=None, station="aisle"):
+               record=False, slotting=None, station="aisle", real_turns=False):
     """Experiments 1/2 setup (all orders at t=0), on the traffic-aware twin.
     Returns the same metric names as sim.run()."""
     orders = generate_orders(n_orders, seed)
     slot = slotting if slotting is not None else get_slotting(policy, seed)
-    tw = Twin(slot, n_robots, release=f"fixed:{batch_size}", order_done="trip", record=record, station=station)
+    tw = Twin(slot, n_robots, release=f"fixed:{batch_size}", order_done="trip", record=record, station=station,
+              real_turns=real_turns)
     all_done = tw.env.event()
     done = [0]
 
@@ -309,7 +314,7 @@ def poisson_orders(rate_per_hr, until_s, seed):
 
 def run_stream(release="none", rate_per_hr=150, seed=1, n_robots=C.N_ROBOTS, slotting="abc",
                warmup_s=1800, measure_s=4 * 3600, drain_cap_s=1200, wip_abort=400, record=False,
-               station="aisle"):
+               station="aisle", real_turns=False):
     """Experiment 3: orders arrive over time.
 
     Orders arriving in [warmup, warmup + measure] are the measured sample. Arrivals
@@ -319,7 +324,8 @@ def run_stream(release="none", rate_per_hr=150, seed=1, n_robots=C.N_ROBOTS, slo
     unstable (it is not going to recover, and simulating it is slow).
     """
     slot = get_slotting(slotting, seed) if isinstance(slotting, str) else slotting
-    tw = Twin(slot, n_robots, release=release, order_done="pick", record=record, station=station)
+    tw = Twin(slot, n_robots, release=release, order_done="pick", record=record, station=station,
+              real_turns=real_turns)
     t_end_arrivals = warmup_s + measure_s
     stream = poisson_orders(rate_per_hr, t_end_arrivals, seed)
     env = tw.env

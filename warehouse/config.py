@@ -21,6 +21,7 @@ PICK_BETWEEN = ((6, 2), (6, 3))
 # ---- Robot timing (seconds) — CALIBRATE THESE ----
 SECONDS_PER_CELL = 1.6     # one grid cell (~16 cm) at ~10 cm/s line following
 TURN_SECONDS = 1.2         # extra time for each 90-degree turn
+UTURN_SECONDS = 2.4        # extra time for turning around (only used when every turn is counted)
 LIFT_SECONDS = 2.0         # servo raises a pod
 LOWER_SECONDS = 2.0        # servo lowers a pod
 PICK_SECONDS_BASE = 4.0    # picker reaches into the pod

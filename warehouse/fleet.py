@@ -26,7 +26,9 @@ Rules enforced by the booking calendar
 
 Timing uses the same model as sim.py: SECONDS_PER_CELL per cell, half a cell
 to and from the pick point, TURN_SECONDS for each change between horizontal
-and vertical travel. Turns at the start of a leg are free, as in sim.py.
+and vertical travel. Turns at the start of a leg are free, as in sim.py, and so is
+turning around. Real robots get neither for free: pass plan() the robot's `heading`
+to count every turn. (Off by default, so that the README's experiments reproduce.)
 """
 import heapq
 from collections import defaultdict
@@ -38,13 +40,15 @@ from .layout import PICK, POD_SPOTS, neighbors, coords
 
 # ---------------------------------------------------------------- time base
 def _pick_tick():
-    """Largest tick that divides every timing constant exactly."""
-    consts = [C.SECONDS_PER_CELL, C.SECONDS_PER_CELL / 2, C.TURN_SECONDS, C.LIFT_SECONDS,
+    """Largest tick that divides every timing constant exactly. (calibrate.py makes its
+    measurements fit a fraction of a cell, so that there always is one.)"""
+    consts = [C.SECONDS_PER_CELL, C.SECONDS_PER_CELL / 2, C.TURN_SECONDS, C.UTURN_SECONDS, C.LIFT_SECONDS,
               C.LOWER_SECONDS, C.PICK_SECONDS_BASE, C.PICK_SECONDS_PER_UNIT]
-    for tick in (0.4, 0.2, 0.1, 0.05):
+    for tick in (0.4, 0.2, 0.1, 0.05, *(C.SECONDS_PER_CELL / n for n in (8, 10, 12, 14, 16))):
         if all(abs(round(c / tick) * tick - c) < 1e-9 for c in consts):
             return tick
-    raise ValueError("Timing constants need to be multiples of 0.05 s")
+    raise ValueError("Timing constants need to be multiples of 0.05 s, SECONDS_PER_CELL "
+                     "of 0.1 s, or come from controller.calibrate")
 
 
 TICK = _pick_tick()
@@ -57,6 +61,7 @@ def to_ticks(seconds):
 CELL = to_ticks(C.SECONDS_PER_CELL)
 HALF = to_ticks(C.SECONDS_PER_CELL / 2)
 TURN = to_ticks(C.TURN_SECONDS)
+UTURN = to_ticks(C.UTURN_SECONDS)
 LIFT = to_ticks(C.LIFT_SECONDS)
 LOWER = to_ticks(C.LOWER_SECONDS)
 
@@ -116,6 +121,42 @@ def edge_ticks(a, b):
     if PICK in (a, b):
         return HALF if STATION == "aisle" else CELL
     return CELL
+
+
+EAST, NORTH, WEST, SOUTH = 0, 90, 180, 270     # headings in degrees, counter-clockwise from above
+DOCK_HEADING = NORTH        # robots start on their docks facing into the board
+
+
+def heading_between(a, b):
+    """Compass heading when driving from node a to neighbouring node b.
+    (In the bay layout the pick point is always entered eastbound and left
+    westbound, which is how axis() counts those turns too.)"""
+    (ax, ay), (bx, by) = node_xy(a), node_xy(b)
+    if abs(bx - ax) > 1e-9:
+        return EAST if bx > ax else WEST
+    return SOUTH if by > ay else NORTH      # rows are numbered from the top down
+
+
+def relative_turn(old, new):
+    """Turn that takes heading `old` to `new`: 0, 90 (left), -90 (right) or 180."""
+    d = (new - old) % 360
+    return d - 360 if d == 270 else d
+
+
+def turn_seconds(turn):
+    return {0: 0.0, 90: C.TURN_SECONDS, 180: C.UTURN_SECONDS}[abs(turn)]
+
+
+def turn_ticks(turn):
+    return {0: 0, 90: TURN, 180: UTURN}[abs(turn)]
+
+
+def last_heading(heading, steps):
+    """Which way a robot faces after driving `steps`, having started at `heading`."""
+    for s in steps:
+        if s[0] == "move":
+            heading = heading_between(s[1], s[2])
+    return heading
 
 
 def axis(a, b):
@@ -248,13 +289,17 @@ class Leg:
         self.goal, self.loaded, self.dwell, self.name = goal, loaded, dwell, name
 
 
-def plan(res, rid, start, t0, legs, horizon=1500):
+def plan(res, rid, start, t0, legs, horizon=None, heading=None):
     """Fastest collision-free plan through every leg, ending parked at the last goal.
 
     Returns a list of steps (kind, node_from, node_to, t_start, t_end, leg_index)
     where kind is 'wait', 'turn', 'move' or a leg name ('lift', 'pick', 'lower').
-    Returns None if no plan exists within `horizon` ticks.
+    Returns None if no plan exists within `horizon` ticks (default: 10 minutes).
+
+    With `heading` (which way the robot faces now) every turn takes time, including
+    the first turn of each leg and turning around. Without it, see the top of this file.
     """
+    horizon = horizon or to_ticks(600)
     n_legs = len(legs)
     rest = [0] * (n_legs + 1)
     for i in range(n_legs - 1, -1, -1):
@@ -266,7 +311,7 @@ def plan(res, rid, start, t0, legs, horizon=1500):
         return lower_bound(legs[leg].goal, legs[leg].loaded).get(node, 1 << 20) + rest[leg]
 
     t_max = t0 + horizon
-    start_state = (0, start, None, t0)
+    start_state = (0, start, heading, t0)       # third: the heading, or just the axis
     seen = {start_state: None}
     pq = [(t0 + h(0, start), -t0, 0, start_state)]
     tie = 0
@@ -287,7 +332,7 @@ def plan(res, rid, start, t0, legs, horizon=1500):
                         steps.append(step)
                     return steps[::-1]
             else:
-                succ.append(((leg + 1, n, None, t + L.dwell), (L.name, n, n, t, t + L.dwell, leg)))
+                succ.append(((leg + 1, n, None if heading is None else ax, t + L.dwell), (L.name, n, n, t, t + L.dwell, leg)))
 
         if t + 1 <= t_max and res.free(n, t, t + 1, rid):
             succ.append(((leg, n, ax, t + 1), ("wait", n, n, t, t + 1, leg)))
@@ -295,8 +340,12 @@ def plan(res, rid, start, t0, legs, horizon=1500):
         for m, _ in fleet_neighbors(n):
             if L.loaded and m in POD_SPOTS and m != L.goal:
                 continue
-            nax = axis(n, m)
-            turn = TURN if (ax is not None and nax != ax) else 0
+            if heading is None:
+                nax = axis(n, m)
+                turn = TURN if (ax is not None and nax != ax) else 0
+            else:
+                nax = heading_between(n, m)
+                turn = turn_ticks(relative_turn(ax, nax))
             c = edge_ticks(n, m)
             te = t + turn + c
             if te > t_max:

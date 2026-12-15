@@ -7,12 +7,14 @@ controller and server, and we measure how close the robots really get to each ot
 Run:  python3 -m unittest tests.test_firmware"""
 import ctypes
 import math
+import os
 import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
+from controller import calibrate
 from controller.clock import SimClock
 from controller.motion import DOCK_HEADING
 from controller.server import FleetServer
@@ -146,6 +148,41 @@ class Firmware(unittest.TestCase):
                     x, y = server.ctl.here[r.rid]
                     self.assertLess(CELL_MM * math.hypot(r.x - x, r.y - y), 8)
                     self.assertEqual(r.lift, 0)
+
+    def test_calibration_predicts_how_long_trips_take(self):
+        clock = SimClock()
+        course = calibrate.Course(clock, 4)
+        net = MemoryNetwork(clock, course.server, Noise(0, 0, drops_per_hr=0))
+        robot = FirmwareRobot(self.lib, 0, docks(1)[0], clock, net.connect)
+        self.addCleanup(self.lib.robot_free, robot.body)
+        net.connect(robot)
+        while not course.finished:
+            clock.step()
+            self.assertIsNone(course.trouble)
+            self.assertLess(clock.now(), 900)
+        values, _ = calibrate.estimate(course.timed)
+
+        trips = []          # [predicted, real] seconds from pod lifted to pod back, without the pick
+
+        def watch(server, robots, clock):
+            def on_event(kind, info):
+                if kind == "picked":
+                    trips[-1][1] -= info["seconds"]
+                elif kind == "action" and info["op"] == "lift":
+                    trips.append([0, -clock.now()])
+                elif kind == "action" and info["op"] == "lower":
+                    trips[-1][0] += values["LOWER_SECONDS"]
+                    trips[-1][1] += clock.now()
+                elif kind == "action" and info["op"] == "move" and trips and trips[-1][1] < 0:
+                    trips[-1][0] += F.edge_ticks(info["from"], info["to"]) / F.CELL * values["SECONDS_PER_CELL"]
+                    trips[-1][0] += {0: 0, 90: values["TURN_SECONDS"], 180: values["UTURN_SECONDS"]}[abs(info["turn"])]
+            server.ctl.on_event = on_event
+        self.drive(1, 12, 200, noise=Noise(0.25, 0, drops_per_hr=0), hook=watch)
+        if os.environ.get("SHOW"):
+            print(values, *(f"{p:.1f}/{r:.1f}" for p, r in trips))
+        self.assertGreater(len(trips), 5)
+        for predicted, real in trips:
+            self.assertAlmostEqual(predicted / real, 1, delta=0.08)
 
     def test_stuck_robot_is_put_back_and_finishes(self):
         helped = []

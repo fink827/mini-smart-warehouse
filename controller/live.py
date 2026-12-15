@@ -16,6 +16,7 @@ from warehouse.orders import get_slotting
 from warehouse.twin import docks
 from . import protocol as P
 from .clock import LiveClock
+from .runlog import RunLog
 from .dashboard import PORT as WEB_PORT, Dashboard
 from .desk import MAX_RATE, Desk, StationPicker
 from .server import FleetServer
@@ -47,9 +48,11 @@ def describe(kind, info):
 
 
 async def run(n_robots=2, n_orders=20, rate_per_hr=200, seed=1, speed=1.0, station="aisle",
-              virtual=True, noise=None, host="127.0.0.1", port=P.PORT, say=print, web_port=None, on_ready=None):
+              virtual=True, noise=None, host="127.0.0.1", port=P.PORT, say=print, web_port=None, on_ready=None,
+              log_dir=None):
     """Run until `n_orders` are finished (None: forever). With virtual robots, returns what
-    simulate.run() does. `web_port` turns on the dashboard; on_ready(dashboard) gets it."""
+    simulate.run() does. `web_port` turns on the dashboard; on_ready(dashboard) gets it.
+    `log_dir` is where to write the run's log (None: don't)."""
     noise = noise or Noise()
     clock = LiveClock(speed)
     loop = asyncio.get_running_loop()
@@ -61,9 +64,12 @@ async def run(n_robots=2, n_orders=20, rate_per_hr=200, seed=1, speed=1.0, stati
             crashed.set_exception(context.get("exception") or RuntimeError(context["message"]))
     loop.set_exception_handler(on_crash)
 
-    desk = dash = None
+    desk = dash = log = None
 
     def on_event(kind, info):
+        if log:
+            # A pick that the computer "pressed" says nothing about how fast people are.
+            log.write(clock.now(), kind, {**info, "auto": getattr(picker, "auto", True)} if kind == "picked" else info)
         text = describe(kind, info)
         if text:
             say(f"{clock.now():7.1f}s  {text}")
@@ -72,6 +78,9 @@ async def run(n_robots=2, n_orders=20, rate_per_hr=200, seed=1, speed=1.0, stati
     picker = (VirtualPicker if web_port is None else StationPicker)(clock, noise, seed)
     server = picker.server = FleetServer(get_slotting("abc", seed), n_robots, clock, picker, on_event,
                                          station=station)
+    if log_dir:
+        log = RunLog(log_dir, robots=n_robots, station=station, seed=seed, speed=speed, virtual=virtual)
+        say(f"log: {log.path}")
     net = TcpNetwork(server)
     await net.listen(host, port)
     say(f"listening for robots on port {net.port}")
@@ -100,6 +109,8 @@ async def run(n_robots=2, n_orders=20, rate_per_hr=200, seed=1, speed=1.0, stati
         if dash:
             dash.close()
         await net.close()
+        if log:
+            log.close()
 
 
 def main():
@@ -127,7 +138,7 @@ def main():
         # Real robots need to reach this Mac over Wi-Fi; virtual ones are on the Mac itself.
         r = asyncio.run(run(a.robots, None if web else a.orders, a.rate, a.seed, a.speed, a.station, a.virtual,
                             host="127.0.0.1" if a.virtual else "0.0.0.0", port=a.port,
-                            web_port=a.web_port if web else None,
+                            web_port=a.web_port if web else None, log_dir="logs",
                             on_ready=None if a.no_browser else lambda dash: webbrowser.open(dash.url)))
     except KeyboardInterrupt:
         print("\nstopped")
