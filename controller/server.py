@@ -166,9 +166,11 @@ class FleetServer:
     def _fault(self, rid, why):
         act = self.ctl.graph.todo[rid][0] if self.ctl.graph.todo[rid] else None
         node, heading = (act.a, act.heading) if act else (self.ctl.here[rid], self.ctl.graph.heading[rid])
+        pod = act.trip.pod if act and all(a.op != "lift" for a in self.ctl.graph.todo[rid]) else None
         where = "the pick point" if node == "P" else f"column {node[0]}, row {node[1]}"
         self.faults[rid] = {"why": why, "node": node, "heading": heading, "seq": act.seq if act else None,
-                            "fix": f"put it on {where}, facing {COMPASS[heading]}, then resume"}
+                            "fix": f"put it on {where}, facing {COMPASS[heading]}"
+                                   + (f", with pod {pod} on it" if pod else "") + ", then resume"}
         self.ctl.set_available(rid, False)
         self.on_event("fault", {"robot": rid, **self.faults[rid]})
 

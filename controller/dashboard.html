@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini Smart Warehouse</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#f3f4f2, #121314);
+  --card: light-dark(#ffffff, #1b1d1f);
+  --ink: light-dark(#191919, #efefef);
+  --ink-2: light-dark(#5f6266, #a2a6ab);
+  --line: light-dark(#e1e3e0, #2d3033);
+  --accent: light-dark(#1b64be, #338ced);
+  --on-accent: #ffffff;
+  --warn-bg: light-dark(#fdeceb, #3a1d1c);
+  --warn: light-dark(#b3261e, #ff8a80);
+  --radius: 12px;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.45 -apple-system, system-ui, sans-serif; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 8px 14px; font-weight: 550; }
+button:hover { border-color: var(--ink-2); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+button.primary:hover { filter: brightness(1.08); }
+:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 2px; }
+h1 { font-size: 18px; margin: 0; letter-spacing: -.01em; }
+h2 { font-size: 14px; margin: 0 0 10px; font-weight: 600; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+.quiet { color: var(--ink-2); }
+.num { font-variant-numeric: tabular-nums; }
+
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding: 14px 20px; }
+header .title { margin-right: auto; }
+header .title .quiet { font-size: 13px; }
+#start { min-width: 96px; }
+.rate { display: flex; align-items: center; gap: 10px; }
+.rate input { width: 150px; accent-color: var(--accent); }
+.rate output { min-width: 84px; }
+
+#alerts { display: grid; gap: 8px; padding: 0 20px; }
+#alerts > div { display: flex; align-items: center; gap: 16px; background: var(--warn-bg); color: var(--warn); border-radius: var(--radius); padding: 10px 16px; margin-bottom: 12px; }
+#alerts b { display: block; }
+#alerts .what { flex: 1; }
+#alerts button { color: var(--ink); }
+
+#kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); margin: 0 20px 16px; padding: 12px 0; }
+#kpis > div { padding: 0 18px; border-left: 1px solid var(--line); }
+#kpis > div:first-child { border-left: 0; }
+#kpis strong { display: block; font-size: 25px; font-weight: 600; letter-spacing: -.02em; line-height: 1.25; }
+#kpis span { font-size: 13px; color: var(--ink-2); }
+
+main { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(340px, 1fr); gap: 16px; padding: 0 20px 20px; align-items: start; }
+main > div { display: grid; gap: 16px; }
+@media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } .col-side { order: -1; } }
+
+/* The board is white in both themes, like the real one. */
+.board { padding: 0; overflow: hidden; background: #fdfdfb; color: #191919; }
+.board svg { display: block; width: 100%; height: auto; }
+.board text { font: 600 .2px -apple-system, system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; }
+.mover { transition: transform .22s linear; }
+.turner { transition: transform .22s linear; }
+.offline { opacity: .4; }
+@media (prefers-reduced-motion: reduce) { .mover, .turner { transition: none; } }
+
+#pick { min-height: 250px; display: flex; flex-direction: column; }
+#pick.ready { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+#pick .empty { margin: auto; text-align: center; max-width: 30ch; }
+#pick .head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+#pick .head strong { font-size: 30px; letter-spacing: -.02em; line-height: 1; }
+#pick .head .num { margin-left: auto; }
+.bin { display: grid; grid-template-columns: 62px 1fr auto; align-items: center; gap: 12px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 6px; }
+.bin.none { color: var(--ink-2); border-style: dashed; padding-block: 5px; }
+.bin b { font-size: 20px; }
+.bin small { display: block; color: var(--ink-2); font-size: 13px; }
+.bin .take { font-size: 26px; font-weight: 650; }
+#picked { width: 100%; margin-top: 8px; padding: 18px; font-size: 22px; border-radius: 10px; }
+.auto { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; color: var(--ink-2); }
+.auto input { accent-color: var(--accent); width: 16px; height: 16px; }
+
+table { width: 100%; border-collapse: collapse; }
+td, th { text-align: left; padding: 6px 8px 6px 0; border-top: 1px solid var(--line); vertical-align: top; font-weight: 400; }
+tr:first-child > * { border-top: 0; }
+td:last-child { text-align: right; padding-right: 0; white-space: nowrap; }
+.scroll { max-height: 250px; overflow: auto; }
+.dot { display: inline-grid; place-items: center; min-width: 28px; height: 20px; padding: 0 5px; border-radius: 6px; color: #fff; font-size: 12px; font-weight: 650; }
+.line { display: inline-block; margin-right: 12px; white-space: nowrap; }
+.line.picked { color: var(--ink-2); text-decoration: line-through; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 1200px) { .two { grid-template-columns: 1fr; } }
+
+dialog { border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); color: var(--ink); padding: 20px; width: min(420px, 92vw); }
+dialog::backdrop { background: #0006; }
+.row { display: grid; grid-template-columns: 1fr 76px; gap: 8px; margin-bottom: 8px; }
+.row select, .row input { padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--page); min-width: 0; }
+.actions { display: flex; gap: 8px; margin-top: 14px; }
+.actions .primary { margin-left: auto; }
+#toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--page); padding: 10px 16px; border-radius: 8px; }
+#lost { text-align: center; background: var(--warn-bg); color: var(--warn); padding: 10px; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div id="lost" role="alert" hidden>Lost contact with the controller. Is it still running in the terminal? Robots stop by themselves.</div>
+<header>
+  <div class="title"><h1>Mini Smart Warehouse</h1><div class="quiet" id="state">Connecting…</div></div>
+  <label class="rate">Orders <input type="range" id="rate" min="0" step="10"><output class="num" id="rate-out"></output></label>
+  <button id="add">Add order</button>
+  <button id="start" class="primary">Start</button>
+</header>
+<div id="alerts" role="alert"></div>
+<div id="kpis" class="card"></div>
+<main>
+  <div>
+    <div class="card board"><svg id="board" role="img" aria-label="Map of the warehouse floor"></svg></div>
+    <div class="two">
+      <section class="card"><h2>Robots</h2><table id="robots"></table></section>
+      <section class="card"><h2>What just happened</h2><div class="scroll" tabindex="0"><table id="log"></table></div></section>
+    </div>
+  </div>
+  <div class="col-side">
+    <section class="card" id="pick" aria-live="polite"></section>
+    <section class="card"><h2 id="orders-title">Open orders</h2><div class="scroll" style="max-height:430px" tabindex="0"><table id="orders"></table></div></section>
+  </div>
+</main>
+<dialog id="order-form"><form method="dialog">
+  <h2>Add an order</h2>
+  <div id="rows"></div>
+  <button type="button" id="more">Add another item</button>
+  <div class="actions"><button type="button" id="cancel">Cancel</button><button class="primary" id="send" value="send">Add order</button></div>
+</form></dialog>
+<div id="toast" role="status" hidden></div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+// Robots are told apart by their number; colour only helps. No more than three hues stay
+// distinguishable for colour-blind people, so robots 3 and up share a neutral one.
+const COLORS = ["#257de0", "#c2541a", "#00836a", "#55595e"];
+const color = id => COLORS[Math.min(id, 3)];
+const SVG = "http://www.w3.org/2000/svg";
+
+function el(tag, attrs = {}, ...kids) {
+  const svg = attrs.svg; delete attrs.svg;
+  const e = svg ? document.createElementNS(SVG, tag) : document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs))
+    if (k === "onclick") e.onclick = v; else if (v !== false && v != null) e.setAttribute(k, v === true ? "" : v);
+  e.append(...kids.filter(k => k != null));
+  return e;
+}
+const s = (tag, attrs, ...kids) => el(tag, { ...attrs, svg: true }, ...kids);
+
+/** Rebuild a part of the page only when its data changed, so buttons aren't replaced mid-click. */
+const shown = {};
+function show(id, data, build) {
+  const key = JSON.stringify(data);
+  if (shown[id] === key) return;
+  shown[id] = key;
+  $(id).replaceChildren(...[].concat(build(data)));
+}
+
+let toastTimer;
+function toast(text) {
+  $("toast").textContent = text; $("toast").hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").hidden = true, 4000);
+}
+async function command(msg) {
+  try {
+    const r = await fetch("/command", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(msg) });
+    if (!r.ok) toast((await r.json()).error);
+    return r.ok;
+  } catch { toast("The controller isn't answering"); return false; }
+}
+
+const clockTime = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+const duration = t => t == null ? "–" : t < 60 ? `${t} s` : `${(t / 60).toFixed(1)} min`;
+const badge = id => { const b = el("span", { class: "dot" }, `R${id}`); b.style.background = color(id); return b; };
+
+// ------------------------------------------------------------------ floor
+let layout, robotMarks = [], podMarks = {};
+function drawFloor() {
+  const { cols, rows, pods, pick, pick_between: [a, b], station, docks } = layout;
+  const svg = $("board"), right = Math.max(cols - 1, pick[0]) + 1.45;
+  svg.setAttribute("viewBox", `-.75 -.7 ${right + .75} ${rows + .4}`);
+  const tape = { stroke: "#26282a", "stroke-width": .055, "stroke-linecap": "square" };
+  for (let c = 0; c < cols; c++) svg.append(s("line", { x1: c, y1: 0, x2: c, y2: rows - 1, ...tape }));
+  for (let r = 0; r < rows; r++) svg.append(s("line", { x1: 0, y1: r, x2: cols - 1, y2: r, ...tape }));
+  if (station === "bay") for (const n of [a, b]) svg.append(s("line", { x1: n[0], y1: n[1], x2: pick[0], y2: pick[1], ...tape }));
+  svg.append(s("line", { x1: pick[0] - .16, y1: pick[1], x2: pick[0] + .16, y2: pick[1], ...tape }));
+  svg.append(s("rect", { x: pick[0] + .5, y: pick[1] - .85, width: .6, height: 1.7, rx: .09, fill: "#e7ebf0", stroke: "#b9c1ca", "stroke-width": .02 }));
+  svg.append(s("text", { transform: `translate(${pick[0] + .8} ${pick[1]}) rotate(90)`, fill: "#3d444c" }, "Packing"));
+  docks.forEach((d, i) => svg.append(s("rect", { x: d[0] - .38, y: d[1] - .38, width: .76, height: .76, rx: .1, fill: "none", stroke: color(i), "stroke-width": .025, "stroke-dasharray": ".08 .07" })));
+  for (const n of Object.values(pods)) svg.append(s("rect", { x: n[0] - .36, y: n[1] - .36, width: .72, height: .72, rx: .07, fill: "#fdfdfb", "fill-opacity": .75, stroke: "#b48a4e", "stroke-width": .02, "stroke-dasharray": ".06 .06" }));
+  const routes = s("g", { fill: "none", "stroke-linejoin": "round", "stroke-linecap": "round" }), movers = s("g", {}), lifted = s("g", {});
+  svg.append(routes, movers);
+  docks.forEach((d, i) => {
+    const turner = s("g", { class: "turner" },
+      s("rect", { x: -.28, y: -.25, width: .56, height: .5, rx: .12, fill: color(i) }),
+      s("path", { d: "M.13 -.1 L.23 0 L.13 .1", fill: "none", stroke: "#fff", "stroke-width": .045, "stroke-linecap": "round", "stroke-linejoin": "round" }));
+    const g = s("g", { class: "mover" }, turner, s("text", { fill: "#fff", x: -.03 }, String(i)));
+    const route = s("polyline", { stroke: color(i), "stroke-width": .1, "stroke-opacity": .45, transform: `translate(${(i % 4 - 1.5) * .05} ${(i % 4 - 1.5) * .05})` });
+    routes.append(route); movers.append(g);
+    robotMarks.push({ g, turner, route, angle: null });
+  });
+  for (const [name, n] of Object.entries(pods)) {
+    const count = s("g", { transform: "translate(.3 -.3)" }, s("circle", { r: .15, fill: "#191919" }), s("text", { fill: "#fff", style: "font-size:.17px" }));
+    const tag = s("g", { transform: "translate(-.25 .28)" }, s("rect", { x: -.17, y: -.11, width: .34, height: .22, rx: .06 }), s("text", { fill: "#fff", style: "font-size:.15px" }));
+    const g = s("g", { class: "mover" }, s("rect", { x: -.33, y: -.33, width: .66, height: .66, rx: .06, fill: "#e8c48d", stroke: "#8d6630", "stroke-width": .025 }),
+      s("text", { fill: "#3b2a10", style: "font-size:.24px" }, name), count, tag);
+    podMarks[name] = { g, count, tag, home: n };
+    lifted.append(g);
+  }
+  svg.append(lifted);
+}
+function moveFloor(d) {
+  d.robots.forEach((r, i) => {
+    const m = robotMarks[i];
+    // Turn the short way round instead of unwinding through 360 degrees.
+    m.angle = m.angle == null ? r.heading : m.angle + ((r.heading - m.angle + 540) % 360 + 360) % 360 - 180;
+    m.g.style.transform = `translate(${r.x}px, ${r.y}px)`;
+    m.turner.style.transform = `rotate(${-m.angle}deg)`;
+    m.g.classList.toggle("offline", !r.online);
+    m.route.setAttribute("points", r.route.length ? [[r.x, r.y], ...r.route].map(p => p.join()).join(" ") : "");
+  });
+  for (const [name, p] of Object.entries(d.pods)) {
+    const m = podMarks[name], r = p.robot == null ? null : d.robots[p.robot], [x, y] = r ? [r.x, r.y] : m.home;
+    m.g.style.transform = `translate(${x}px, ${y}px)`;
+    // A robot under a pod that's standing on the floor should still be visible.
+    const under = !r && d.robots.some(q => Math.hypot(q.x - x, q.y - y) < .6);
+    m.g.style.opacity = under ? .55 : 1;
+    m.count.style.display = p.lines ? "" : "none"; m.count.lastChild.textContent = p.lines;
+    m.tag.style.display = r ? "" : "none";
+    if (r) { m.tag.firstChild.setAttribute("fill", color(r.id)); m.tag.lastChild.textContent = `R${r.id}`; }
+  }
+}
+
+// ------------------------------------------------------------------ panels
+function pickPanel({ pick, coming, auto, running }) {
+  const toggle = el("label", { class: "auto" }, el("input", { type: "checkbox", id: "auto" }), "Pick automatically, at a typical person's pace");
+  toggle.firstChild.checked = auto;
+  toggle.firstChild.onchange = e => command({ do: "auto", on: e.target.checked });
+  if (!pick) return [el("h2", {}, "Packing station"),
+    el("div", { class: "empty quiet" }, coming || (running ? "No pod at the station. The next one will show up here." : "Press Start to put the robots to work.")), toggle];
+  const rows = [];
+  for (let b = 1; b <= layout.bins; b++) {
+    const here = pick.items.filter(i => i.bin === b);
+    if (!here.length) rows.push(el("div", { class: "bin none" }, el("span", {}, `Bin ${b}`), el("span", {}, "nothing to take")));
+    for (const i of here) rows.push(el("div", { class: "bin" }, el("span", {}, `Bin ${b}`),
+      el("span", {}, el("b", {}, i.sku), el("small", {}, i.orders.length > 1 ? "orders " + i.orders.map(([o, n]) => `${o} (${n})`).join(", ") : `order ${i.orders[0][0]}`)),
+      el("span", { class: "take num" }, `× ${i.units}`)));
+  }
+  return [el("h2", {}, "Packing station"),
+    el("div", { class: "head" }, el("strong", {}, `Pod ${pick.pod}`), badge(pick.robot), el("span", { class: "quiet num", id: "pick-time" })),
+    ...rows, el("button", { class: "primary", id: "picked", onclick: e => { e.target.disabled = true; command({ do: "picked", robot: pick.robot, trip: pick.trip }).then(ok => { if (!ok) e.target.disabled = false; }); } },
+      `Picked ${pick.units} ${pick.units === 1 ? "item" : "items"}`), toggle];
+}
+
+function update(d) {
+  $("lost").hidden = true;
+  const online = d.robots.filter(r => r.online).length;
+  $("state").textContent = `${d.running ? "Running" : "Paused"} · ${online} of ${d.robots.length} ${d.virtual ? "virtual robots" : "robots"} connected · ${clockTime(d.t)}`;
+  $("start").textContent = d.running ? "Pause" : "Start";
+  $("start").classList.toggle("primary", !d.running);
+  $("start").onclick = () => command({ do: d.running ? "pause" : "start" });
+  if (document.activeElement !== $("rate") || shown.rate == null) { $("rate").value = d.rate; shown.rate = d.rate; $("rate-out").textContent = `${d.rate} per hour`; }
+  moveFloor(d);
+
+  show("alerts", d.robots.filter(r => r.fault).map(r => ({ id: r.id, online: r.online, ...r.fault })), faults => faults.map(f =>
+    el("div", {}, badge(f.id), el("span", { class: "what" }, el("b", {}, `Robot ${f.id} needs help: ${f.why}`), f.fix[0].toUpperCase() + f.fix.slice(1) + "."),
+      el("button", { disabled: !f.online, onclick: () => command({ do: "resume", robot: f.id }) }, f.online ? "It's in place, resume" : "Waiting for it to connect"))));
+  const k = d.kpi;
+  show("kpis", [[k.done, "orders done"], [k.open, "orders open"], [k.per_hour ?? "–", "orders per hour"], [duration(k.mean_s), "average response"],
+    [duration(k.p95_s), "95% of orders within"], [k.lines_per_trip ?? "–", "order lines per pod trip"]], x => x.map(([v, label]) => el("div", {}, el("strong", {}, String(v)), el("span", {}, label))));
+
+  const pick = d.picks[0], next = d.robots.find(r => r.status.startsWith("arriving"));
+  const { seconds, ...fixed } = pick || {};
+  show("pick", { pick: pick ? fixed : null, coming: !pick && next ? `Robot ${next.id} is ${next.status}.` : null, auto: d.auto, running: d.running }, pickPanel);
+  $("pick").classList.toggle("ready", !!pick);
+  if (pick) $("pick-time").textContent = `waiting ${clockTime(seconds)}`;
+
+  show("robots", d.robots.map(r => [r.id, r.status, r.battery]), rs => rs.map(([id, status, battery]) =>
+    el("tr", {}, el("td", {}, badge(id)), el("td", {}, status[0].toUpperCase() + status.slice(1)), el("td", { class: "quiet num" }, battery == null ? "" : `${battery.toFixed(1)} V`))));
+  $("orders-title").textContent = d.orders.length ? `Open orders (${d.orders.length})` : "Open orders";
+  const orders = d.orders.slice(0, 60);
+  show("orders", orders, os => !os.length ? el("tr", {}, el("td", { class: "quiet", style: "text-align:left" }, "Nothing waiting. Orders arrive at random, or add one yourself.")) : os.map(o =>
+    el("tr", {}, el("td", { class: "num" }, `#${o.id}`), el("td", {}, ...o.lines.map(l => el("span", { class: "line" + (l.where === "picked" ? " picked" : ""), title: l.where },
+      `${l.units} × ${l.sku} `, el("span", { class: "quiet" }, l.where === "picked" ? "" : l.where === "queued" ? `in ${l.pod}` : l.where === "packing" ? `${l.pod}, packing` : `${l.pod}, ${l.where}`)))), el("td", { class: "quiet num" }, clockTime(o.age)))));
+  show("log", d.events, es => es.length ? es.map(e => el("tr", {}, el("td", { class: "quiet num" }, clockTime(e.t)), el("td", { style: "text-align:left;white-space:normal" }, e.text[0].toUpperCase() + e.text.slice(1)))) : el("tr", {}, el("td", { class: "quiet", style: "text-align:left" }, "Nothing yet.")));
+}
+
+// ------------------------------------------------------------------ controls
+$("rate").oninput = e => $("rate-out").textContent = `${e.target.value} per hour`;
+$("rate").onchange = e => { command({ do: "rate", rate: +e.target.value }); e.target.blur(); };
+function addRow() {
+  const pick = el("select", { "aria-label": "Item" }, ...layout.items.map(i => el("option", { value: i.sku }, `${i.sku} (pod ${i.pod}, bin ${i.bin})`)));
+  $("rows").append(el("div", { class: "row" }, pick, el("input", { type: "number", min: 1, max: 99, value: 1, required: true, "aria-label": "Quantity" })));
+}
+$("more").onclick = addRow;
+$("cancel").onclick = () => $("order-form").close("cancel");
+$("add").onclick = () => { $("rows").replaceChildren(); addRow(); $("order-form").returnValue = ""; $("order-form").showModal(); };
+$("order-form").onclose = e => {
+  if (e.target.returnValue === "send") command({ do: "order", lines: [...$("rows").children].map(r => [r.children[0].value, +r.children[1].value]) });
+};
+
+(async () => {
+  layout = await (await fetch("/layout")).json();
+  $("rate").max = layout.max_rate;
+  drawFloor();
+  const events = new EventSource("/events");
+  events.onmessage = e => update(JSON.parse(e.data));
+  events.onerror = () => $("lost").hidden = false;     // the browser keeps trying to reconnect
+})();
+</script>
+</body>
+</html>

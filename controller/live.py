@@ -1,19 +1,23 @@
 """Run the warehouse in real time, with robots connected over TCP.
 
-    python3 -m controller.live --virtual                       # watch 2 virtual robots, 20 orders
-    python3 -m controller.live --virtual --robots 4 --speed 5  # 4 robots, 5x faster
-    python3 -m controller.live                                 # wait for real robots on port 7070
+    python3 -m controller.live --virtual --dashboard           # 2 virtual robots, you do the picking
+    python3 -m controller.live                                 # the same with real robots, on port 7070
+    python3 -m controller.live --virtual --robots 4 --speed 5  # no dashboard: 20 orders, then a report
 
-Robots must be on their docks, facing into the board, when this starts. Until the
-dashboard exists, the picker at the packing station is simulated. Ctrl+C stops.
+Robots must be on their docks, facing into the board, when this starts. With the
+dashboard (always on for real robots) nothing moves until you press Start, and it runs
+until Ctrl+C.
 """
 import argparse
 import asyncio
+import webbrowser
 
 from warehouse.orders import get_slotting
 from warehouse.twin import docks
 from . import protocol as P
 from .clock import LiveClock
+from .dashboard import PORT as WEB_PORT, Dashboard
+from .desk import MAX_RATE, Desk, StationPicker
 from .server import FleetServer
 from .simulate import print_report, results
 from .source import PoissonSource
@@ -43,8 +47,9 @@ def describe(kind, info):
 
 
 async def run(n_robots=2, n_orders=20, rate_per_hr=200, seed=1, speed=1.0, station="aisle",
-              virtual=True, noise=None, host="127.0.0.1", port=P.PORT, say=print):
-    """Run until `n_orders` are finished. With virtual robots, returns what simulate.run() does."""
+              virtual=True, noise=None, host="127.0.0.1", port=P.PORT, say=print, web_port=None, on_ready=None):
+    """Run until `n_orders` are finished (None: forever). With virtual robots, returns what
+    simulate.run() does. `web_port` turns on the dashboard; on_ready(dashboard) gets it."""
     noise = noise or Noise()
     clock = LiveClock(speed)
     loop = asyncio.get_running_loop()
@@ -56,30 +61,44 @@ async def run(n_robots=2, n_orders=20, rate_per_hr=200, seed=1, speed=1.0, stati
             crashed.set_exception(context.get("exception") or RuntimeError(context["message"]))
     loop.set_exception_handler(on_crash)
 
+    desk = dash = None
+
     def on_event(kind, info):
         text = describe(kind, info)
         if text:
             say(f"{clock.now():7.1f}s  {text}")
-    picker = VirtualPicker(clock, noise, seed)
+            if desk:
+                desk.note(text, kind)
+    picker = (VirtualPicker if web_port is None else StationPicker)(clock, noise, seed)
     server = picker.server = FleetServer(get_slotting("abc", seed), n_robots, clock, picker, on_event,
                                          station=station)
     net = TcpNetwork(server)
     await net.listen(host, port)
     say(f"listening for robots on port {net.port}")
     robots = []
+    source = PoissonSource(clock, server.ctl.add_order, 0, seed, limit=n_orders)
     try:
+        if web_port is None:
+            source.set_rate(rate_per_hr)
+        else:
+            desk = Desk(server, picker, source, rate_per_hr, virtual)
+            dash = Dashboard(desk, web_port)
+            say(f"dashboard: {dash.url}")
+            if on_ready:
+                on_ready(dash)
         if virtual:
             robots = [VirtualRobot(r, node, clock, net.connect, noise, seed)
                       for r, node in enumerate(docks(n_robots))]
             for robot in robots:
                 net.connect(robot)
-        source = PoissonSource(clock, server.ctl.add_order, rate_per_hr, seed, limit=n_orders)
-        while source.sent < n_orders or not server.ctl.finished():
+        while n_orders is None or source.sent < n_orders or not server.ctl.finished():
             await asyncio.wait([crashed], timeout=0.05)
             if crashed.done():
                 crashed.result()
         return results(server, robots, picker) if virtual else None
     finally:
+        if dash:
+            dash.close()
         await net.close()
 
 
@@ -87,26 +106,34 @@ def main():
     ap = argparse.ArgumentParser(description="Run the warehouse in real time.")
     ap.add_argument("--virtual", action="store_true", help="use virtual robots")
     ap.add_argument("--robots", type=int, default=2)
-    ap.add_argument("--orders", type=int, default=20)
+    ap.add_argument("--dashboard", action="store_true", help="open the dashboard (always on for real robots)")
+    ap.add_argument("--no-browser", action="store_true", help="don't open the dashboard in a browser")
+    ap.add_argument("--orders", type=int, default=20, help="number of orders, without the dashboard")
     ap.add_argument("--rate", type=float, default=200, help="orders per hour")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--station", choices=("aisle", "bay"), default="aisle")
     ap.add_argument("--speed", type=float, default=1, help="times faster than life, 1 to 10 (virtual robots only)")
-    ap.add_argument("--port", type=int, default=P.PORT)
+    ap.add_argument("--port", type=int, default=P.PORT, help="port the robots connect to")
+    ap.add_argument("--web-port", type=int, default=WEB_PORT, help="port of the dashboard")
     a = ap.parse_args()
     if not 1 <= a.speed <= 10:
         ap.error("--speed must be between 1 and 10")
     if a.speed != 1 and not a.virtual:
         ap.error("real robots can't run faster than life: --speed needs --virtual")
+    web = a.dashboard or not a.virtual
+    if web and not 0 <= a.rate <= MAX_RATE:
+        ap.error(f"--rate must be between 0 and {MAX_RATE}")
     try:
         # Real robots need to reach this Mac over Wi-Fi; virtual ones are on the Mac itself.
-        r = asyncio.run(run(a.robots, a.orders, a.rate, a.seed, a.speed, a.station, a.virtual,
-                            host="127.0.0.1" if a.virtual else "0.0.0.0", port=a.port))
+        r = asyncio.run(run(a.robots, None if web else a.orders, a.rate, a.seed, a.speed, a.station, a.virtual,
+                            host="127.0.0.1" if a.virtual else "0.0.0.0", port=a.port,
+                            web_port=a.web_port if web else None,
+                            on_ready=None if a.no_browser else lambda dash: webbrowser.open(dash.url)))
     except KeyboardInterrupt:
         print("\nstopped")
         return 0
     except OSError as e:
-        print(f"can't listen on port {a.port}. Is another copy still running? ({e})")
+        print(f"can't open a network port. Is another copy still running? ({e})")
         return 1
     if r is None:
         return 0
