@@ -116,6 +116,24 @@ class Server(FloorCase):
         kinds = [m["t"] for m in wire.take()]
         self.assertEqual(kinds, ["welcome", "go", "act", "act", "act"])
 
+    def test_moves_say_whether_the_lift_is_up(self):
+        server = self.make_server(1)
+        wire = Wire(server)
+        wire.say("hello", robot=0, session=None, done=-1, err=None)
+        self.order("B4")
+        moves = []
+        while server.ctl.active:
+            wire.say("state", battery=7.5, queue=0)
+            for act in wire.take("act"):
+                if act["op"] == "move":
+                    moves.append((act["up"], act["dist"]))
+                wire.say("done", seq=act["seq"])
+            self.clock.step()
+        ups = [up for up, _ in moves]
+        self.assertEqual(ups, sorted(ups))          # empty on the way there, then carrying
+        self.assertEqual((ups[0], ups[-1]), (0, 1))
+        self.assertEqual([d for _, d in moves].count(0.5), 2)   # into and out of the pick point
+
     def test_wrong_done_drops_the_connection_and_changes_nothing(self):
         server = self.make_server(1)
         wire = Wire(server)

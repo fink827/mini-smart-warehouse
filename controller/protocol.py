@@ -15,11 +15,14 @@ Robot -> Mac
 Mac -> robot
   welcome  session              answer to hello. A robot that last worked in another session
                                 forgets its queue and its `done`
-  act      seq, op, turn, until, to
+  act      seq, op, turn, dist, up, until, to
                                 add to the queue. op is move, lift or lower. A move first turns
                                 by `turn` degrees (0, 90 = left, -90 = right, 180), then follows
-                                the line until the next "intersection" or "marker". `to` names
-                                the node, for displays; a real robot doesn't need it
+                                the line until the next "intersection" or "marker", which is
+                                `dist` cells away (1 or 0.5): a robot ignores anything that looks
+                                like a crossing elsewhere. `up` is 1 if the lift has to be up for
+                                this move, in case the robot restarted with a pod on it. `to` names the node, for displays; a
+                                real robot doesn't need it
   go                            run the queue
   stop                          stop right away, even between two nodes, but keep the queue
   clear                         a person has put the robot back: forget the error
@@ -36,6 +39,8 @@ There is no "pick" message: at the pick point the robot just has nothing to do u
 picker is finished and the Mac sends the next move.
 """
 import json
+
+from warehouse import fleet as F
 
 PORT = 7070
 PING_S = 0.5
@@ -84,5 +89,6 @@ def decode(line, kinds):
 
 def encode_action(act):
     if act.op == "move":
-        return encode("act", seq=act.seq, op="move", turn=act.turn, until=act.until, to=act.b)
+        return encode("act", seq=act.seq, op="move", turn=act.turn, dist=F.edge_ticks(act.a, act.b) / F.CELL,
+                      up=int(act.up), until=act.until, to=act.b)
     return encode("act", seq=act.seq, op=act.op)
