@@ -3,7 +3,8 @@
 The first line describes the run, every other line is one event:
     {"kind": "run", "started": "2026-12-15T10:30:00", "virtual": false, "robots": 2, "timings": {...}, ...}
     {"t": 12.31, "kind": "order", "order": 0, "lines": [["SKU-01", 2]]}
-`t` is in seconds since the run started. The events are the ones core.py and server.py report.
+`t` is in seconds since the run started. The events are the ones core.py and server.py report,
+and "started" and "paused" for the dashboard's buttons. compare.py replays a log on the twin.
 """
 import datetime
 import json

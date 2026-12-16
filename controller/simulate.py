@@ -17,7 +17,7 @@ from warehouse.twin import docks
 from warehouse.validate import check
 from .clock import SimClock
 from .server import FleetServer
-from .source import PoissonSource
+from .source import PoissonSource, ReplaySource
 from .virtual import MemoryNetwork, Noise, VirtualPicker, VirtualRobot
 
 
@@ -70,10 +70,11 @@ def results(server, robots, picker):
 
 
 def run(n_robots=2, n_orders=300, rate_per_hr=200, seed=1, noise=None, station="aisle",
-        slotting="abc", shelf=0, early_setup=True, on_event=None, hook=None, **controller_options):
+        slotting="abc", shelf=0, early_setup=True, on_event=None, hook=None, orders=None, **controller_options):
     """Run until `n_orders` are picked and every pod is home. Raises Deadlock if that stops
     making progress. `shelf` best sellers are kept on a shelf at the station (then slotting is
-    ABC); `early_setup` is explained at VirtualPicker. `hook(server, robots, clock)` can schedule trouble beforehand."""
+    ABC); `early_setup` is explained at VirtualPicker. `hook(server, robots, clock)` can schedule trouble beforehand.
+    `orders`, a list of (seconds, lines), replaces the random ones (n_orders and rate_per_hr)."""
     noise = noise or Noise()
     clock = SimClock()
     picker = VirtualPicker(clock, noise, seed, early_setup)
@@ -84,7 +85,10 @@ def run(n_robots=2, n_orders=300, rate_per_hr=200, seed=1, noise=None, station="
     robots = [VirtualRobot(r, node, clock, net.connect, noise, seed) for r, node in enumerate(docks(n_robots))]
     for robot in robots:
         net.connect(robot)
-    source = PoissonSource(clock, server.ctl.add_order, rate_per_hr, seed, limit=n_orders)
+    if orders is None:
+        source = PoissonSource(clock, server.ctl.add_order, rate_per_hr, seed, limit=n_orders)
+    else:
+        source, n_orders = ReplaySource(clock, server.ctl.add_order, orders), len(orders)
     if hook:
         hook(server, robots, clock)
     still_since = None      # since when there has been work but nobody doing any

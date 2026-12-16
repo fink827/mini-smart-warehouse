@@ -143,6 +143,7 @@ class Controller:
                 if act.op == "pick":
                     self._start_pick(act)
                 self.graph.release(act)
+                act.sent = self.clock.now()
                 self.send(rid, act)
 
     def _dispatch(self):
@@ -209,7 +210,8 @@ class Controller:
         """Robot `rid` finished action `seq` (for a pick: the picker finished)."""
         act = self.graph.complete(rid, seq)
         trip = act.trip
-        self.on_event("action", {"robot": rid, "seq": seq, "op": act.op, "from": act.a, "to": act.b, "turn": act.turn})
+        self.on_event("action", {"robot": rid, "seq": seq, "op": act.op, "from": act.a, "to": act.b, "turn": act.turn,
+                                 "sent": round(act.sent, 3)})
         if act.op == "pick":
             trip.pick_end = self.clock.now()
             self.on_event("picked", {"trip": trip.id, "robot": rid, "pod": trip.pod, "units": act.units,
