@@ -17,17 +17,21 @@ Large fulfillment centers don't send people walking to shelves. Robots bring the
 - **An overhead camera** tracks every robot with ArUco tags, and every event is logged.
 - **A SimPy digital twin** predicts throughput before each physical test, then gets checked against what the real floor does. A traffic-aware version plans every robot's route in space and time, so simulated robots can't collide or share a pod, just like real ones.
 
+## How the twins count turns
+
+A robot has to turn to face its next tape segment, including at the start of a trip and when it turns around under a pod or at the station. The first versions of both twins charged time only for turns in the middle of a route: the first turn of each leg and every U-turn were free. Since December 2026 every turn takes time in both twins, as it does on the real floor and in the live controller. That made the simulated warehouse 12 to 14% slower and changed some of the conclusions below. Pass `real_turns=False` to `sim.run`, `twin.run_static` or `twin.run_stream` to get the original model back.
+
 ## First result: slotting
 
 Where you store items matters. **ABC slotting** puts the most-ordered items in the pods closest to packing; the alternative is random placement.
 
-Simulated on the original twin with 50 orders, 2 robots and 5 paired replications (re-checked on the traffic-aware twin in the third result: at 2 robots the gain holds at +47%):
+Simulated on the original twin with 50 orders, 2 robots and 5 paired replications (re-checked on the traffic-aware twin in the third result: at 2 robots the gain holds at +39%):
 
 | Metric | Random slotting | ABC slotting | Change |
 | --- | ---: | ---: | ---: |
-| Throughput (orders/hr) | 95.7 ± 2.2 | 150.9 ± 9.3 | **+58%** |
-| Robot travel per order (grid cells) | 29.1 ± 1.3 | 14.6 ± 1.3 | **−50%** |
-| Average order completion (min) | 16.3 ± 1.4 | 10.5 ± 1.6 | **−35%** |
+| Throughput (orders/hr) | 87.9 ± 1.5 | 132.4 ± 8.2 | **+51%** |
+| Robot travel per order (grid cells) | 29.2 ± 1.2 | 14.5 ± 1.3 | **−50%** |
+| Average order completion (min) | 17.7 ± 1.5 | 12.0 ± 1.8 | **−32%** |
 
 ± values are 95% confidence intervals. All three differences are statistically significant (paired t-test, 5% level). Robot timings are estimates until the first robot is measured; the physical runs will test whether the predicted gain holds.
 
@@ -37,12 +41,12 @@ If several orders need the same pod, one trip can serve all of them. With ABC sl
 
 | Batch size | Throughput (orders/hr) | Pod trips per order | Avg order completion (min) |
 | ---: | ---: | ---: | ---: |
-| 1 (no batching) | 150.9 | 1.5 | 10.5 |
-| 2 | 166.7 (+10%) | 1.3 | 9.5 |
-| 3 | 179.0 (+19%) | 1.2 | 8.9 |
-| 5 | 200.3 (+33%) | 0.9 | 7.9 |
+| 1 (no batching) | 132.4 | 1.5 | 12.0 |
+| 2 | 147.9 (+12%) | 1.3 | 10.8 |
+| 3 | 159.1 (+20%) | 1.2 | 10.0 |
+| 5 | 180.5 (+36%) | 0.9 | 8.8 |
 
-Every change from batch size 1 is statistically significant. Combined with ABC slotting, batches of 5 more than double throughput over the random, unbatched baseline (95.7 → 200.3 orders/hr).
+Every change from batch size 1 is statistically significant. Combined with ABC slotting, batches of 5 more than double throughput over the random, unbatched baseline (87.9 → 180.5 orders/hr).
 
 One limit of this test: all 50 orders are released at once, so no order ever waits for batch-mates. Experiment 3 below tests batching with orders arriving over time.
 
@@ -51,10 +55,10 @@ One limit of this test: all 50 orders are released at once, so no order ever wai
 The original twin (`warehouse/sim.py`) treats robots as timers, not objects. An audit (`python -m experiments.audit`) that replays its exact logic found, over 5 runs with 2 robots and ABC slotting:
 
 - 31 times a pod was "held" by two robots at once (equal to 8% of the trip count)
-- 35 times two robots occupied the same tape intersection
-- 77 times two robots sat on the packing point together
+- 21 times two robots occupied the same tape intersection
+- 82 times two robots sat on the packing point together
 
-With 4 robots, shared-pod events number 29% of the trip count. None of that can happen on the real floor.
+With 4 robots, shared-pod events number 28% of the trip count. None of that can happen on the real floor.
 
 The **traffic-aware twin** (`warehouse/twin.py` + `warehouse/fleet.py`) fixes this. A fleet manager plans each trip through space *and* time with a reservation table:
 
@@ -69,14 +73,14 @@ Same orders, same timings, 20 paired replications (`python -m experiments.fideli
 
 | Robots | ABC throughput, original twin | ABC throughput, traffic-aware twin | Original over-predicts by | ABC gain over random (traffic-aware) |
 | ---: | ---: | ---: | ---: | ---: |
-| 1 | 81.2 | 81.3 | −0.2% | +58% ± 5% |
-| 2 | 157.3 | 143.6 | +9.5% | +47% ± 5% |
-| 3 | 224.7 | 171.4 | +31% | +29% ± 4% |
-| 4 | 278.6 | 177.9 | **+57%** | +20% ± 6% |
+| 1 | 70.7 | 71.9 | −1.7% | +51% ± 5% |
+| 2 | 137.5 | 125.2 | +9.8% | +39% ± 4% |
+| 3 | 199.3 | 148.0 | +35% | +19% ± 4% |
+| 4 | 252.1 | 152.0 | **+66%** | +7% ± 5% |
 
-At 1 robot the two twins agree (the new one is 0.2% faster from turn-aware routing), which validates the timing model. At 2 robots the slotting result holds, at a somewhat smaller size. With more robots the original twin badly overstates both throughput and the value of ABC slotting: a 4th robot adds only about 6–7 orders/hr.
+At 1 robot the two twins agree within 2%, which validates the timing model; the new one is 1.7% faster because it picks routes that need fewer turns, while the original takes the shortest route by distance. At 2 robots the slotting result holds, at a smaller size. With more robots the original twin badly overstates both throughput and the value of ABC slotting: a 4th robot adds only about 4 orders/hr, and at 4 robots ABC beats random by just 7%.
 
-**Why:** two bottlenecks the original twin can't see. ABC puts the three best sellers in the single pod closest to packing (B4), which is needed on 42% of trips, and only one robot can hold it. And every pick blocks column 6. With 4 robots on ABC, robots spend 22% of their time yielding in traffic (mostly near packing) and 20% idle because the pod they need is out.
+**Why:** two bottlenecks the original twin can't see. ABC puts the three best sellers in the single pod closest to packing (B4), which is needed on 42% of trips, and only one robot can hold it. And every pick blocks column 6. With 4 robots on ABC, robots spend 17% of their time yielding in traffic (mostly near packing) and 23% idle because the pod they need is out.
 
 ## Fourth result: with more robots, spread the fast movers out (unless you batch)
 
@@ -85,10 +89,10 @@ A new slotting policy, `spread:W`, deals the fast movers round-robin across the 
 | Robots | Best W (point estimate) | Gain at that W (traffic-aware twin) | Original twin's prediction at that W |
 | ---: | ---: | ---: | ---: |
 | 2 | 1 (plain ABC) | — | — |
-| 3 | 2 | +2.8% ± 1.6% | −0.9% |
-| 4 | 3 | **+4.9% ± 2.5%** | −2.4% |
+| 3 | 3 | +3.0% ± 2.7% | −3.2% |
+| 4 | 6 | **+7.4% ± 2.4%** | −6.3% |
 
-The best width is only a point estimate: at 3 robots W = 2 to 4 and at 4 robots W = 3 to 6 are statistically tied, so any modest spread helps. The original twin points the wrong way: it says spreading always hurts, because it can't see the pod bottleneck. With batches of 5, plain ABC is best again at every fleet size, since batching already relieves the hot pod. With orders arriving over time and pooling (below), spreading is also slightly slower than plain ABC (4 robots: +0.05 ± 0.02 min average response at 180 orders/hr). So: pool, and keep ABC.
+The best width is only a point estimate: at 3 robots W = 2 to 6 and at 4 robots W = 3 to 8 are statistically tied, so any modest spread helps. The original twin points the wrong way: it says spreading always hurts, because it can't see the pod bottleneck. With batches of 5, plain ABC is best again at every fleet size, since batching already relieves the hot pod. With orders arriving over time and pooling (below), spreading is also slightly slower than plain ABC (4 robots: +0.07 ± 0.02 min average response at 180 orders/hr). So: pool, and keep ABC.
 
 ## Fifth result: batching with orders arriving over time (Experiment 3)
 
@@ -99,22 +103,22 @@ Orders arrive at random (Poisson) over a 4-hour shift; a 30-minute warm-up is dr
 - **Every T s**: release whatever has arrived every T seconds
 - **Pool at the pod**: release immediately; if a trip to the same pod is still waiting for a robot, add the new lines to it
 
-| Policy | Stable up to | 95% of orders within 5 min | Mean response at 120 orders/hr |
+| Policy | Stable up to | 95% of orders within 5 min | Mean response at 80 orders/hr |
 | --- | ---: | ---: | ---: |
-| No batching | 120/hr | up to 120/hr | 1.75 min |
-| Batch of 3 | 150/hr | 80–120/hr | 1.64 min |
-| Batch of 5 | 180/hr | 120–150/hr | 2.13 min |
-| Every 30 s | 150/hr | up to 120/hr | 1.39 min |
-| Every 60 s | 150/hr | up to 150/hr | 1.48 min |
-| Every 120 s | 210/hr | up to 150/hr | 1.98 min |
-| **Pool at the pod** | **600/hr+** | **up to 270/hr** | **0.91 min** |
+| No batching | 80/hr | up to 80/hr | 0.98 min |
+| Batch of 3 | 120/hr | 80–120/hr | 1.66 min |
+| Batch of 5 | 150/hr | 120/hr only | 2.54 min |
+| Every 30 s | 120/hr | up to 120/hr | 1.06 min |
+| Every 60 s | 150/hr | up to 120/hr | 1.26 min |
+| Every 120 s | 180/hr | up to 150/hr | 1.84 min |
+| **Pool at the pod** | **600/hr+** | **up to 240/hr** | **0.78 min** |
 
-Rates tested: 40 to 600 orders/hr. "Stable" means the queue stays bounded in at least 8 of 10 runs; "+" means still stable at the highest rate tested.
+Rates tested: 40 to 600 orders/hr. "Stable" means the queue stays bounded in at least 8 of 10 runs; "+" means still stable at the highest rate tested. The mean-response column moved from 120 to 80 orders/hr because, with every turn timed, no batching is no longer stable at 120/hr (6 of 10 runs).
 
-- **Pooling is never slower than no batching** (paired difference at 120/hr: −0.84 ± 0.36 min) and holds the 5-minute service level to 2.25× the order rate.
-- **Fixed batches show the predicted trade-off.** At 40 orders/hr a batch of 5 makes the average order wait 3.9 min instead of 0.5, because it sits waiting for batch-mates. That's why fixed batches miss the 5-minute target at low volume.
-- **Pooling batches automatically:** 1.49 trips per order at 40/hr, falling to 0.48 at 300/hr, as more new lines find a trip already waiting.
-- **It is not free at extreme rates.** Pooling never runs out of robots, because a busier floor just means fuller trips, but at 600/hr a trip serves about 8 orders and the average order waits 8.8 min. The twin also assumes a bin never runs out of stock, so very large trips are optimistic.
+- **Pooling is never slower than no batching** (paired difference at 80/hr: −0.20 ± 0.08 min; at 40/hr −0.01 ± 0.01, a tie) and holds the 5-minute service level to 3× the order rate.
+- **Fixed batches show the predicted trade-off.** At 40 orders/hr a batch of 5 makes the average order wait 3.95 min instead of 0.58, because it sits waiting for batch-mates. That's why fixed batches miss the 5-minute target at low volume.
+- **Pooling batches automatically:** 1.48 trips per order at 40/hr, falling to 0.44 at 300/hr, as more new lines find a trip already waiting.
+- **It is not free at extreme rates.** Pooling never runs out of robots, because a busier floor just means fuller trips, but at 600/hr a trip serves about 8 orders and the average order waits 9.7 min. The twin also assumes a bin never runs out of stock, so very large trips are optimistic.
 
 ### Experiment 3 with 4 robots
 
@@ -124,12 +128,12 @@ Same method, 4 robots, 5 paired replications of a 2-hour shift, rates 180 to 420
 | --- | --- | ---: | ---: |
 | No batching | aisle · ABC | at no tested rate (unstable from 180/hr) | unstable |
 | No batching | aisle · spread over 3 | at no tested rate (unstable from 180/hr) | unstable |
-| No batching | bay · ABC | at no tested rate (stable at 180/hr, but 95th percentile 10.5 min) | unstable |
-| **Pooling** | aisle · ABC | 420/hr+ | 1.70 min |
-| **Pooling** | aisle · spread over 3 | 420/hr+ | 1.77 min |
-| **Pooling** | **bay · ABC** | **420/hr+** | **1.53 min** |
+| No batching | bay · ABC | at no tested rate (unstable from 180/hr) | unstable |
+| **Pooling** | **aisle · ABC** | **360/hr** | **2.03 min** |
+| **Pooling** | aisle · spread over 3 | 360/hr | 2.07 min |
+| **Pooling** | bay · ABC | 360/hr | 2.02 min |
 
-Without batching, 4 robots on the aisle layout can't keep up with 180 orders/hr, and with the bay they keep up but miss the 5-minute target (rates below 180 weren't tested): extra robots mostly add congestion at packing. With pooling, 4 robots meet the 5-minute target at every rate tested. The bay station (next result) is the fastest layout with pooling, and its lead grows with load: 0.17 ± 0.05 min faster than the aisle station at 300/hr and 0.37 ± 0.07 min at 420/hr.
+Without batching, 4 robots can't keep up with 180 orders/hr on either layout (rates below 180 weren't tested): extra robots mostly add congestion at packing. With pooling, 4 robots stay stable at every rate tested and meet the 5-minute target up to 360/hr. The three layouts are nearly tied with pooling. The bay is 0.04 ± 0.02 min faster than the aisle station at 180/hr and statistically tied from 300/hr on; spreading is 0.07 ± 0.02 min slower at 180/hr and tied from 300/hr on.
 
 ## Sixth result: from the third robot on, move packing off the aisle
 
@@ -137,12 +141,12 @@ The pick point sits on the column-6 tape. While a robot is picking, nobody else 
 
 | Robots | No batching: bay vs aisle | Batches of 5: bay vs aisle |
 | ---: | ---: | ---: |
-| 1 | −4.2% ± 0.3% | −5.9% ± 0.2% |
-| 2 | −2.6% ± 0.7% | −4.7% ± 0.7% |
-| 3 | **+4.8% ± 1.7%** | −1.9% ± 0.8% |
-| 4 | **+5.7% ± 0.9%** | **+3.2% ± 1.2%** |
+| 1 | −4.0% ± 0.3% | −5.7% ± 0.2% |
+| 2 | −2.4% ± 0.6% | −5.4% ± 0.5% |
+| 3 | +0.7% ± 1.1% (tie) | −3.4% ± 0.8% |
+| 4 | **+2.5% ± 0.8%** | −0.0% ± 0.9% (tie) |
 
-Every difference is statistically significant. With your current 2 robots, keep the station on the aisle. Without batching the bay wins from 3 robots on; with batches of 5, only at 4 robots. With pooling it was tested only at 4 robots, where it is the fastest layout (previous table). Practical takeaway for the build: mount the packing station so it can slide one cell (about 16 cm) east later, when robot 3 (no batching) or robot 4 (batching or pooling) arrives. The tape grid spans about 96 cm of the board's 122 cm width, so check the margin when you lay out the tape.
+Every difference is statistically significant except the two marked as ties. With your current 2 robots, keep the station on the aisle. Without batching the bay wins only at 4 robots, and by less than before: leaving a bay costs a U-turn, which the first version of the twin didn't charge. With batches of 5 the bay never wins at up to 4 robots. With pooling it was tested only at 4 robots, where it is about tied with the aisle station (previous table). Practical takeaway for the build: keep the station on the aisle. Mounting it so it can slide one cell (about 16 cm) east is cheap insurance for a 4-robot fleet that doesn't pool, but it is no longer worth planning around. The tape grid spans about 96 cm of the board's 122 cm width, so check the margin when you lay out the tape.
 
 
 ## Seventh result: get ready early, and keep the best sellers at the station

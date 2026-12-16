@@ -103,6 +103,40 @@ def travel_seconds(path):
     return path_cells(path) * C.SECONDS_PER_CELL + path_turns(path) * C.TURN_SECONDS
 
 
+# Headings in degrees, counter-clockwise seen from above (same convention as fleet.py)
+EAST, NORTH, WEST, SOUTH = 0, 90, 180, 270
+DOCK_HEADING = NORTH        # robots start on their docks facing into the board
+
+
+def heading(a, b):
+    """Compass heading when driving from node a to neighbouring node b."""
+    (ax, ay), (bx, by) = coords(a), coords(b)
+    if abs(bx - ax) > 1e-9:
+        return EAST if bx > ax else WEST
+    return SOUTH if by > ay else NORTH      # rows are numbered from the top down
+
+
+def turn_cost(old, new):
+    """Seconds to turn from heading `old` to `new`: 0, a 90-degree turn or turning around."""
+    d = (new - old) % 360
+    return 0.0 if d == 0 else C.UTURN_SECONDS if d == 180 else C.TURN_SECONDS
+
+
+def leg_seconds(path, start_heading=None):
+    """Time to drive `path` and the heading the robot ends with.
+
+    With start_heading=None, turns at the start of a leg and turning around are free
+    (the original model). With a heading, every turn takes time, including the first one."""
+    if start_heading is None:
+        return travel_seconds(path), None
+    t, h = path_cells(path) * C.SECONDS_PER_CELL, start_heading
+    for a, b in zip(path, path[1:]):
+        nh = heading(a, b)
+        t += turn_cost(h, nh)
+        h = nh
+    return t, h
+
+
 def render_map(route=None):
     """ASCII picture of the floor. Pods show their name, the route shows as *."""
     route_nodes = set(route or [])

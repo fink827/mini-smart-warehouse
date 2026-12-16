@@ -87,8 +87,14 @@ class Twin(unittest.TestCase):
             for seed in (1, 2):
                 a = ideal_run(pol, seed, 50, 1)["throughput_per_hr"]
                 b = run_static(pol, seed, 50, 1)["throughput_per_hr"]
-                self.assertAlmostEqual(a, b, delta=0.01 * a)
+                # With every turn charged, the twin's turn-aware routing saves 1-2% over sim.py's
+                # shortest-distance routes; with free first turns the two agreed within 1%.
+                self.assertAlmostEqual(a, b, delta=0.025 * a)
                 self.assertGreaterEqual(b, a - 1e-9)   # turn-aware routing never hurts
+                a0 = ideal_run(pol, seed, 50, 1, real_turns=False)["throughput_per_hr"]
+                b0 = run_static(pol, seed, 50, 1, real_turns=False)["throughput_per_hr"]
+                self.assertAlmostEqual(a0, b0, delta=0.01 * a0)
+                self.assertGreater(a0, a)              # charging every turn makes it slower
 
     def test_no_physical_violations(self):
         for robots in (2, 4):
@@ -138,6 +144,27 @@ class Slotting(unittest.TestCase):
             for pod in s.values():
                 per_pod[pod] = per_pod.get(pod, 0) + 1
             self.assertEqual(set(per_pod.values()), {C.SKUS_PER_POD})
+
+
+class RealTurnsInTheOriginalTwin(unittest.TestCase):
+    def test_leg_seconds_charges_the_first_turn_and_turning_around(self):
+        from warehouse.layout import leg_seconds, NORTH, SOUTH, EAST
+        path = [(3, 3), (3, 2), (4, 2)]                       # north, then east
+        free, _ = leg_seconds(path)
+        self.assertAlmostEqual(free, 2 * C.SECONDS_PER_CELL + C.TURN_SECONDS)
+        t, h = leg_seconds(path, NORTH)                       # already facing north
+        self.assertAlmostEqual(t, free)
+        self.assertEqual(h, EAST)
+        t, _ = leg_seconds(path, SOUTH)                       # has to turn around first
+        self.assertAlmostEqual(t, free + C.UTURN_SECONDS)
+
+    def test_audit_replays_sim_exactly(self):
+        from experiments.audit import replay
+        for real_turns in (True, False):
+            for robots in (1, 3):
+                rep = replay("abc", 2, 30, robots, 1, real_turns=real_turns)
+                ref = ideal_run("abc", 2, 30, robots, 1, real_turns=real_turns)
+                self.assertAlmostEqual(rep["orders"] / rep["makespan"] * 3600, ref["throughput_per_hr"], places=9)
 
 
 if __name__ == "__main__":
