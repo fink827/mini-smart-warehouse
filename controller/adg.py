@@ -33,7 +33,7 @@ INF = float("inf")
 class Action:
     """One thing a robot does. `ts`/`te` are planned ticks; they only fix the order."""
     __slots__ = ("rid", "seq", "op", "a", "b", "ts", "te", "turn", "until", "heading", "up", "trip",
-                 "units", "state", "deps", "blocks")
+                 "units", "state", "sent", "deps", "blocks")
 
     def __init__(self, rid, seq, op, a, b, ts, te, trip):
         self.rid, self.seq, self.op, self.a, self.b = rid, seq, op, a, b
@@ -43,6 +43,7 @@ class Action:
         self.up = False                     # carrying a pod while doing this
         self.units = None                   # picks only, known when the pick starts
         self.state = PLANNED
+        self.sent = None                    # when it was released (seconds)
         self.deps = set()                   # other robots' actions that must finish first
         self.blocks = []                    # other robots' actions waiting for this one
 

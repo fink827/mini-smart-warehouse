@@ -149,7 +149,7 @@ def main():
                             web_port=a.web_port if web else None, log_dir="logs", shelf=a.shelf,
                             on_ready=None if a.no_browser else lambda dash: webbrowser.open(dash.url)))
     except KeyboardInterrupt:
-        print("\nstopped")
+        print("\nstopped. To compare this run with the twin: python3 -m controller.compare")
         return 0
     except OSError as e:
         print(f"can't open a network port. Is another copy still running? ({e})")
@@ -158,6 +158,7 @@ def main():
         return 0
     print(f"\n{a.robots} robots, {r['orders']} orders over TCP")
     print_report(r)
+    print("\nTo compare this run with the twin: python3 -m controller.compare")
     return 1 if r["collisions"] or r["shared_pods"] or r["problems"] else 0
 
 

@@ -163,6 +163,19 @@ Average response time (order arrival to last item picked), 12 paired replication
 
 With 4 robots, 3 products on the shelf improve the average but not the slowest 5% of orders (95th percentile 174 s, against 167 s with early setup alone). The 2 seconds of setup and 1 second of restocking are assumptions until they are measured, and the model never lets the shelf run out. Results 1 to 6 don't include either change.
 
+## Checking the twin against live runs
+
+Every live run is logged in `logs/`: each order, trip, robot action and pick. `python -m controller.compare` replays the newest log, with the same orders arriving at the same moments, and puts what happened next to two predictions:
+
+- **Twin**: `warehouse/twin.py` with pooling, the model behind results 1 to 6. It doesn't know early setup, late pooling (adding items to a trip that is already on its way) or the station shelf.
+- **Perfect run**: the live controller itself, with robots and a picker that keep exactly to `config.py`. It knows everything the live controller does.
+
+The report shows response times, pod visits, and how long driving, lifting, lowering and picking really took compared to `config.py`. It also splits the twin's miss into two parts, because they can cancel out: the live controller is smarter than the twin, while real robots are slower than `config.py`. A twin that matches for that reason isn't right, so judge the model by the perfect run once `config.py` has measured timings. After calibrating, run the comparison on an old log again: it uses the new timings.
+
+For a clean comparison, aim for 30 orders or more. At the end set the order rate to 0, wait until every order is finished, then press Ctrl+C. Time during which the dashboard was paused is left out.
+
+So far this has only been tried with virtual robots.
+
 ## Run the simulation
 
 Requires Python 3.10+.
@@ -190,6 +203,9 @@ python -m experiments.export_replay && python -m experiments.build_page   # docs
 python -m controller.live --virtual --dashboard            # run it live: you are the picker
 python -m controller.live --virtual --dashboard --shelf 3  # with the 3 best sellers on a shelf
 
+python -m controller.compare                               # the newest live run vs the twin
+python -m controller.compare logs/*.jsonl                  # all runs, one line each
+
 python -m unittest discover tests  # tests
 ```
 
@@ -215,6 +231,7 @@ Open `docs/twin-lab.html` in a browser for a side-by-side replay of both twins a
 | `experiments/station.py` | Packing station on the aisle vs in a side bay |
 | `experiments/shelf.py` | Early setup and a shelf for the best sellers at the station |
 | `experiments/export_replay.py`, `build_page.py` | Build the interactive results page |
+| `controller/compare.py` | Replays a live run on the twin and reports predicted vs actual |
 | `tests/test_twin.py` | Planner, twin and slotting tests |
 
 ## Roadmap

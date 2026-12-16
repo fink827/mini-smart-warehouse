@@ -82,6 +82,7 @@ class Desk:
         self._drive = {}                # robot -> [number of its current action, seconds spent on it]
         server.stopped = True           # nothing moves until Start
         source.set_rate(0)
+        server.on_event("paused", {})   # for the log: compare.py leaves this time out
 
     def note(self, text, kind=""):
         self.events.appendleft({"t": round(self.clock.now(), 1), "text": text, "kind": kind})
@@ -95,11 +96,13 @@ class Desk:
             self.server.go()
             self.source.set_rate(self.rate)
             self.note("started")
+            self.server.on_event("started", {})
         elif do == "pause":
             self.running = False
             self.server.stop()
             self.source.set_rate(0)
             self.note("paused")
+            self.server.on_event("paused", {})
         elif do == "rate":
             rate = msg.get("rate")
             if type(rate) not in (int, float) or not 0 <= rate <= MAX_RATE:

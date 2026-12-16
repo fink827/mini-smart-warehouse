@@ -1,4 +1,4 @@
-"""Random (Poisson) orders arriving over time."""
+"""Orders arriving over time: random ones (Poisson), or those of an earlier run again."""
 import random
 
 from warehouse.orders import generate_orders
@@ -39,4 +39,17 @@ class PoissonSource:
         lines = self.contents[self.sent]
         self.sent += 1
         self._schedule()
+        self.add_order(lines)
+
+
+class ReplaySource:
+    """Sends the given orders, a list of (seconds, lines), at the given times."""
+
+    def __init__(self, clock, add_order, orders):
+        self.add_order, self.sent = add_order, 0
+        for t, lines in orders:
+            clock.call_later(t - clock.now(), self._arrive, lines)
+
+    def _arrive(self, lines):
+        self.sent += 1
         self.add_order(lines)
