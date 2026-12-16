@@ -75,6 +75,8 @@ def from_events(events):
 def load(path):
     """-> (description, events without the pauses, seconds the run lasted)."""
     about, events = runlog.read(path)
+    while events and events[-1]["kind"] == "offline":       # that was only the program stopping
+        events.pop()
     running = Timeline(events)
     events = [{**e, "t": running(e["t"]), "clock": e["t"]} for e in events]
     for e in events:

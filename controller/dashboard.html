@@ -185,6 +185,7 @@ const badge = id => { const b = el("span", { class: "dot" }, `R${id}`); b.style.
 
 // ------------------------------------------------------------------ floor
 let layout, robotMarks = [], podMarks = {}, shelfCount;
+const astrayMarks = [];
 function drawFloor() {
   const { cols, rows, pods, pick, pick_between: [a, b], station, docks } = layout;
   const svg = $("board"), right = Math.max(cols - 1, pick[0]) + 1.45;
@@ -225,6 +226,13 @@ function drawFloor() {
     lifted.append(g);
   }
   svg.append(lifted);
+  // Where the camera sees a robot that isn't where it should be.
+  docks.forEach((d, i) => {
+    const g = s("g", { class: "mover" }, s("circle", { r: .36, fill: "#fff", "fill-opacity": .6, stroke: "#b3261e", "stroke-width": .06, "stroke-dasharray": ".12 .08" }),
+      s("text", { fill: "#b3261e" }, `R${i}`));
+    g.style.display = "none";
+    svg.append(g); astrayMarks.push(g);
+  });
 }
 function moveFloor(d) {
   if (shelfCount) {
@@ -238,6 +246,8 @@ function moveFloor(d) {
     m.g.style.transform = `translate(${r.x}px, ${r.y}px)`;
     m.turner.style.transform = `rotate(${-m.angle}deg)`;
     m.g.classList.toggle("offline", !r.online);
+    astrayMarks[i].style.display = r.astray ? "" : "none";
+    if (r.astray) astrayMarks[i].style.transform = `translate(${r.astray.x}px, ${r.astray.y}px)`;
     m.route.setAttribute("points", r.route.length ? [[r.x, r.y], ...r.route].map(p => p.join()).join(" ") : "");
   });
   for (const [name, p] of Object.entries(d.pods)) {
@@ -284,16 +294,21 @@ function pickPanel({ pick, shelf, next, podWaiting, auto, running }) {
 function update(d) {
   $("lost").hidden = true;
   const online = d.robots.filter(r => r.online).length;
-  $("state").textContent = `${d.running ? "Running" : "Paused"} · ${online} of ${d.robots.length} ${d.virtual ? "virtual robots" : "robots"} connected · ${clockTime(d.t)}`;
+  $("state").textContent = `${d.running ? "Running" : "Paused"} · ${online} of ${d.robots.length} ${d.virtual ? "virtual robots" : "robots"} connected · ${clockTime(d.t)}${d.camera && !d.camera.trouble ? " · camera on" : ""}`;
   $("start").textContent = d.running ? "Pause" : "Start";
   $("start").classList.toggle("primary", !d.running);
   $("start").onclick = () => command({ do: d.running ? "pause" : "start" });
   if (document.activeElement !== $("rate") || shown.rate == null) { $("rate").value = d.rate; shown.rate = d.rate; $("rate-out").textContent = `${d.rate} per hour`; }
   moveFloor(d);
 
-  show("alerts", d.robots.filter(r => r.fault).map(r => ({ id: r.id, online: r.online, ...r.fault })), faults => faults.map(f =>
-    el("div", {}, badge(f.id), el("span", { class: "what" }, el("b", {}, `Robot ${f.id} needs help: ${f.why}`), f.fix[0].toUpperCase() + f.fix.slice(1) + "."),
-      el("button", { disabled: !f.online, onclick: () => command({ do: "resume", robot: f.id }) }, f.online ? "It's in place, resume" : "Waiting for it to connect"))));
+  const camera = d.camera?.trouble && d.camera.trouble !== "starting" ? [{ camera: d.camera.trouble }] : [];
+  // A robot that needs help gets one alert, which also says whether the camera sees it in place yet.
+  show("alerts", [...camera, ...d.robots.filter(r => r.fault || r.astray).map(r => ({ id: r.id, online: r.online, fault: !!r.fault,
+    ...(r.fault || { why: r.astray.why, fix: r.astray.fix }), still: r.fault && r.astray ? r.astray.why : null }))], alerts => alerts.map(f => f.camera ?
+    el("div", {}, el("span", { class: "what" }, el("b", {}, `Camera: ${f.camera}`), "Robots aren't being watched until this is fixed. They keep driving.")) :
+    el("div", {}, badge(f.id), el("span", { class: "what" }, el("b", {}, f.fault ? `Robot ${f.id} needs help: ${f.why}` : `Robot ${f.id} isn't where it should be: ${f.why}`),
+      f.fix[0].toUpperCase() + f.fix.slice(1) + "." + (f.still ? ` Right now ${f.still}.` : "")),
+      !f.fault ? null : el("button", { disabled: !f.online, onclick: () => command({ do: "resume", robot: f.id }) }, f.online ? "It's in place, resume" : "Waiting for it to connect"))));
   const k = d.kpi;
   show("kpis", [[k.done, "orders done"], [k.open, "orders open"], [k.per_hour ?? "–", "orders per hour"], [duration(k.mean_s), "average response"],
     [duration(k.p95_s), "95% of orders within"], [k.lines_per_trip ?? "–", "order lines per pod trip"]], x => x.map(([v, label]) => el("div", {}, el("strong", {}, String(v)), el("span", {}, label))));
@@ -304,7 +319,7 @@ function update(d) {
   $("pick").classList.toggle("ready", !!job);
   if (job) $("pick-time").textContent = `waiting ${clockTime(seconds)}`;
 
-  show("robots", d.robots.map(r => [r.id, r.status, r.battery]), rs => rs.map(([id, status, battery]) =>
+  show("robots", d.robots.map(r => [r.id, r.status + (r.unseen ? ", but the camera can't see it" : ""), r.battery]), rs => rs.map(([id, status, battery]) =>
     el("tr", {}, el("td", {}, badge(id)), el("td", {}, status[0].toUpperCase() + status.slice(1)), el("td", { class: "quiet num" }, battery == null ? "" : `${battery.toFixed(1)} V`))));
   $("orders-title").textContent = d.orders.length ? `Open orders (${d.orders.length})` : "Open orders";
   const orders = d.orders.slice(0, 60);

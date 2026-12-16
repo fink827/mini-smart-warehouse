@@ -8,7 +8,7 @@ import random
 from collections import namedtuple
 
 from warehouse import config as C, fleet as F
-from warehouse.layout import PICK
+from warehouse.layout import PICK, PODS
 from . import protocol as P
 from .motion import DOCK_HEADING, heading_between
 
@@ -48,6 +48,7 @@ class VirtualRobot:
         self.rid, self.clock, self.connect, self.noise = rid, clock, connect, noise
         self.rng = random.Random(f"robot/{seed}/{rid}")
         self.node, self.heading = node, DOCK_HEADING
+        self.carrying = None        # name of the pod on top of it
         self.log = []
         self.battery = 7.8
         self.link = None
@@ -59,6 +60,7 @@ class VirtualRobot:
         self.queue = []             # queue[0] is the action being done
         self.going = False          # allowed to move
         self.left = None            # seconds still needed for queue[0], None if not started
+        self.whole = None           # what `left` was to begin with
         self.started = None         # when queue[0] was started
         self._run += 1
         self._since = None          # running since
@@ -144,7 +146,7 @@ class VirtualRobot:
             return
         if self.left is None:
             self.started = self.clock.now()
-            self.left = self._seconds(self.queue[0])
+            self.left = self.whole = self._seconds(self.queue[0])
         self._since = self.clock.now()
         self._run += 1
         self.clock.call_later(self.left, self._finish, self._run)
@@ -156,6 +158,20 @@ class VirtualRobot:
         else:
             s = {"lift": C.LIFT_SECONDS, "lower": C.LOWER_SECONDS}[act["op"]]
         return self.noise.stretch(self.rng, s)
+
+    def pose(self):
+        """(x, y, heading) right now, also between two nodes. For the virtual camera."""
+        (x, y), heading = F.node_xy(self.node), self.heading
+        if self.left is None or not self.queue or self.queue[0]["op"] != "move":
+            return x, y, heading
+        act, ahead = self.queue[0], self._ahead(self.queue[0])
+        left = self.left - (self.clock.now() - self._since if self.moving else 0)
+        turn, drive = F.turn_seconds(act["turn"]), F.edge_ticks(self.node, ahead) * F.TICK
+        done = (1 - left / self.whole) * (turn + drive) if self.whole else 1.0
+        turned = min(1.0, done / turn) if turn else 1.0
+        driven = min(1.0, max(0.0, done - turn) / drive)
+        bx, by = F.node_xy(ahead)
+        return x + (bx - x) * driven, y + (by - y) * driven, (heading + act["turn"] * turned) % 360
 
     def _ahead(self, act):
         """The node the robot reaches by turning and following the line."""
@@ -185,6 +201,8 @@ class VirtualRobot:
         if act["op"] == "move":
             self.node = self._ahead(act)
             self.heading = (self.heading + act["turn"]) % 360
+        else:
+            self.carrying = next(p for p, n in PODS.items() if n == a) if act["op"] == "lift" else None
         self.log.append(Did(self.rid, act["op"], a, self.node, self.started, self.clock.now(), act["seq"]))
         self.done = act["seq"]
         self.link.send(P.encode("done", seq=act["seq"]))
