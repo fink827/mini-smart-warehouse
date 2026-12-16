@@ -2,6 +2,7 @@
 
     python3 -m controller.live --virtual --dashboard           # 2 virtual robots, you do the picking
     python3 -m controller.live                                 # the same with real robots, on port 7070
+    python3 -m controller.live --virtual --dashboard --shelf 3 # the 3 best sellers on a shelf at the station
     python3 -m controller.live --virtual --robots 4 --speed 5  # no dashboard: 20 orders, then a report
 
 Robots must be on their docks, facing into the board, when this starts. With the
@@ -12,7 +13,7 @@ import argparse
 import asyncio
 import webbrowser
 
-from warehouse.orders import get_slotting
+from warehouse.orders import MAX_ON_SHELF, slot_with_shelf
 from warehouse.twin import docks
 from . import protocol as P
 from .clock import LiveClock
@@ -36,6 +37,8 @@ def describe(kind, info):
     if kind == "pick_start":
         return f"robot {rid} is at packing with pod {info['pod']}: " + ", ".join(
             f"{u}x {s} (order {o})" for o, s, u in info["lines"])
+    if kind == "shelf_start":
+        return "picking from the shelf: " + ", ".join(f"{u}x {s} (order {o})" for o, s, u in info["lines"])
     if kind == "order_done":
         return f"order {info['order']} complete"
     if kind in ("online", "offline", "resumed"):
@@ -49,10 +52,10 @@ def describe(kind, info):
 
 async def run(n_robots=2, n_orders=20, rate_per_hr=200, seed=1, speed=1.0, station="aisle",
               virtual=True, noise=None, host="127.0.0.1", port=P.PORT, say=print, web_port=None, on_ready=None,
-              log_dir=None):
+              log_dir=None, shelf=0):
     """Run until `n_orders` are finished (None: forever). With virtual robots, returns what
     simulate.run() does. `web_port` turns on the dashboard; on_ready(dashboard) gets it.
-    `log_dir` is where to write the run's log (None: don't)."""
+    `log_dir` is where to write the run's log (None: don't). `shelf` best sellers are kept at the station."""
     noise = noise or Noise()
     clock = LiveClock(speed)
     loop = asyncio.get_running_loop()
@@ -68,18 +71,21 @@ async def run(n_robots=2, n_orders=20, rate_per_hr=200, seed=1, speed=1.0, stati
 
     def on_event(kind, info):
         if log:
-            # A pick that the computer "pressed" says nothing about how fast people are.
-            log.write(clock.now(), kind, {**info, "auto": getattr(picker, "auto", True)} if kind == "picked" else info)
+            if kind == "picked":
+                # The picker knows best how long it took: the pod may have had to wait for them.
+                # A pick that the computer "pressed" says nothing about how fast people are.
+                info = {**info, **picker.last, "auto": getattr(picker, "auto", True)}
+            log.write(clock.now(), kind, info)
         text = describe(kind, info)
         if text:
             say(f"{clock.now():7.1f}s  {text}")
             if desk:
                 desk.note(text, kind)
     picker = (VirtualPicker if web_port is None else StationPicker)(clock, noise, seed)
-    server = picker.server = FleetServer(get_slotting("abc", seed), n_robots, clock, picker, on_event,
+    server = picker.server = FleetServer(slot_with_shelf(shelf), n_robots, clock, picker, on_event,
                                          station=station)
     if log_dir:
-        log = RunLog(log_dir, robots=n_robots, station=station, seed=seed, speed=speed, virtual=virtual)
+        log = RunLog(log_dir, robots=n_robots, station=station, seed=seed, speed=speed, virtual=virtual, shelf=shelf)
         say(f"log: {log.path}")
     net = TcpNetwork(server)
     await net.listen(host, port)
@@ -123,6 +129,8 @@ def main():
     ap.add_argument("--rate", type=float, default=200, help="orders per hour")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--station", choices=("aisle", "bay"), default="aisle")
+    ap.add_argument("--shelf", type=int, default=0, choices=range(MAX_ON_SHELF + 1), metavar="N",
+                    help=f"keep the N best sellers on a shelf at the station (0 to {MAX_ON_SHELF})")
     ap.add_argument("--speed", type=float, default=1, help="times faster than life, 1 to 10 (virtual robots only)")
     ap.add_argument("--port", type=int, default=P.PORT, help="port the robots connect to")
     ap.add_argument("--web-port", type=int, default=WEB_PORT, help="port of the dashboard")
@@ -138,7 +146,7 @@ def main():
         # Real robots need to reach this Mac over Wi-Fi; virtual ones are on the Mac itself.
         r = asyncio.run(run(a.robots, None if web else a.orders, a.rate, a.seed, a.speed, a.station, a.virtual,
                             host="127.0.0.1" if a.virtual else "0.0.0.0", port=a.port,
-                            web_port=a.web_port if web else None, log_dir="logs",
+                            web_port=a.web_port if web else None, log_dir="logs", shelf=a.shelf,
                             on_ready=None if a.no_browser else lambda dash: webbrowser.open(dash.url)))
     except KeyboardInterrupt:
         print("\nstopped")

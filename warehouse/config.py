@@ -26,6 +26,10 @@ LIFT_SECONDS = 2.0         # servo raises a pod
 LOWER_SECONDS = 2.0        # servo lowers a pod
 PICK_SECONDS_BASE = 4.0    # picker reaches into the pod
 PICK_SECONDS_PER_UNIT = 2.0
+# Live controller only (the twins ignore these):
+SETUP_SECONDS = 2.0        # part of PICK_SECONDS_BASE the picker can do before the pod arrives
+REFILL_SECONDS_PER_UNIT = 1.0   # restocking the station shelf, per item taken from it
+SHELF_BATCH = 3            # most orders picked from the station shelf in one go
 
 # ---- Demand ----
 SKUS_PER_POD = 3           # bins per pod

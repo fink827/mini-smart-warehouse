@@ -29,9 +29,11 @@ class Connection:
 
 class FleetServer:
     def __init__(self, slotting, n_robots, clock, picker, on_event=None, **controller_options):
-        self.clock, self.picker = clock, picker     # picker.start(action) is called when a pod is ready
+        self.clock, self.picker = clock, picker     # picker.start(action) is called when a pod is ready,
         self.on_event = on_event or (lambda kind, info: None)
-        self.ctl = Controller(slotting, n_robots, clock, self._send, on_event=self.on_event, **controller_options)
+        # and picker.work() when there is something to take from the station shelf
+        self.ctl = Controller(slotting, n_robots, clock, self._send, on_event=self.on_event,
+                              shelf_ready=lambda: self.picker.work(), **controller_options)
         self.session = random.getrandbits(31)       # tells robots that the Mac was restarted
         self.conns = {}                             # link -> Connection
         self._accepted = 0                          # connections so far

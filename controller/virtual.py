@@ -191,24 +191,71 @@ class VirtualRobot:
         self._work()
 
 
-class VirtualPicker:
-    """A person at the packing station who works at config.py's pace, more or less."""
+class Job:
+    """What the picker is doing: a pod (`act`) or a ShelfPick (`shelf`). `prepared` is how many
+    seconds of the work were done before the pod arrived."""
 
-    def __init__(self, clock, noise=NO_NOISE, seed=1):
-        self.clock, self.noise = clock, noise
+    def __init__(self, start, act=None, shelf=None, prepared=0.0):
+        self.start, self.act, self.shelf, self.prepared = start, act, shelf, prepared
+
+
+class VirtualPicker:
+    """A person at the packing station who works at config.py's pace, more or less.
+
+    One thing at a time: pods first, the station shelf when no pod is waiting. Whatever was
+    started gets finished. With `early_setup` a picker with nothing to do gets ready for the
+    next pod (see Desk: "up next"), which saves up to SETUP_SECONDS once it arrives."""
+
+    def __init__(self, clock, noise=NO_NOISE, seed=1, early_setup=True):
+        self.clock, self.noise, self.early_setup = clock, noise, early_setup
         self.rng = random.Random(f"picker/{seed}")
         self.server = None
+        self.docked = []            # pick actions of pods that are waiting
+        self.job = None
+        self.free_since = clock.now()
+        self.last = {}              # about the pick just finished, for the log
         self.log = []
 
-    def seconds(self, act):
-        return self.noise.stretch(self.rng, C.PICK_SECONDS_BASE + C.PICK_SECONDS_PER_UNIT * act.units)
+    def seconds(self, job):
+        if job.act:
+            s = C.PICK_SECONDS_BASE - job.prepared + C.PICK_SECONDS_PER_UNIT * job.act.units
+        else:
+            s = C.PICK_SECONDS_BASE + (C.PICK_SECONDS_PER_UNIT + C.REFILL_SECONDS_PER_UNIT) * job.shelf.units
+        return self.noise.stretch(self.rng, s)
 
     def start(self, act):
-        self.clock.call_later(self.seconds(act), self._finish, act.rid, self.clock.now())
+        """A pod is ready."""
+        self.docked.append(act)
+        self.work()
 
-    def _finish(self, rid, start):
-        self.log.append(Did(rid, "pick", PICK, PICK, start, self.clock.now(), None))
-        self.server.picked(rid)
+    def work(self):
+        """Begin the next job, if there is one and the picker is free."""
+        if self.job:
+            return
+        now = self.clock.now()
+        if self.docked:
+            ready = min(C.SETUP_SECONDS, C.PICK_SECONDS_BASE, now - self.free_since) if self.early_setup else 0.0
+            self.job = Job(now, act=self.docked.pop(0), prepared=ready)
+        elif self.server.ctl.shelf_queue:
+            self.job = Job(now, shelf=self.server.ctl.start_shelf())
+        else:
+            return
+        self._begin(self.job)
+
+    def _begin(self, job):
+        self.clock.call_later(self.seconds(job), self._finish, job)
+
+    def _finish(self, job):
+        now = self.clock.now()
+        self.job, self.free_since = None, now
+        if job.act:
+            self.last = {"seconds": now - job.start, "prepared": job.prepared}
+            self.log.append(Did(job.act.rid, "pick", PICK, PICK, job.start, now, None))
+            self.server.picked(job.act.rid)
+        else:
+            self.log.append(Did(None, "shelf", None, None, job.start, now, None))
+            self.server.ctl.shelf_done()
+        self.work()
 
 
 class MemoryNetwork:

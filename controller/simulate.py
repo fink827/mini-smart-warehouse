@@ -2,6 +2,7 @@
 
     python3 -m controller.simulate                         # 2 robots, 300 orders
     python3 -m controller.simulate --robots 4 --rate 300
+    python3 -m controller.simulate --shelf 3               # the 3 best sellers on a shelf at the station
 
 Nothing here uses real time or real sockets, so an hour of work takes a few seconds.
 controller/live.py runs the same thing in real time over TCP.
@@ -11,7 +12,7 @@ import statistics
 
 from warehouse import fleet as F
 from warehouse.layout import PODS
-from warehouse.orders import get_slotting
+from warehouse.orders import MAX_ON_SHELF, get_slotting, slot_with_shelf
 from warehouse.twin import docks
 from warehouse.validate import check
 from .clock import SimClock
@@ -59,6 +60,7 @@ def results(server, robots, picker):
         "orders": len(resp), "trips": len(ctl.trips), "hours": server.clock.now() / 3600,
         "resp_mean_min": statistics.mean(resp) / 60,
         "resp_p95_min": resp[int(0.95 * (len(resp) - 1))] / 60,
+        "shelf_picks": len(ctl.shelf_picks),
         "late_lines": sum(t.late_lines for t in ctl.trips),
         "plan_failures": ctl.plan_failures,
         "collisions": report["node_conflicts"] + report["clearance_conflicts"] + report["station_conflicts"],
@@ -68,13 +70,15 @@ def results(server, robots, picker):
 
 
 def run(n_robots=2, n_orders=300, rate_per_hr=200, seed=1, noise=None, station="aisle",
-        slotting="abc", on_event=None, hook=None, **controller_options):
+        slotting="abc", shelf=0, early_setup=True, on_event=None, hook=None, **controller_options):
     """Run until `n_orders` are picked and every pod is home. Raises Deadlock if that stops
-    making progress. `hook(server, robots, clock)` can schedule trouble beforehand."""
+    making progress. `shelf` best sellers are kept on a shelf at the station (then slotting is
+    ABC); `early_setup` is explained at VirtualPicker. `hook(server, robots, clock)` can schedule trouble beforehand."""
     noise = noise or Noise()
     clock = SimClock()
-    picker = VirtualPicker(clock, noise, seed)
-    server = picker.server = FleetServer(get_slotting(slotting, seed), n_robots, clock, picker, on_event,
+    picker = VirtualPicker(clock, noise, seed, early_setup)
+    slots = slot_with_shelf(shelf) if shelf else get_slotting(slotting, seed)
+    server = picker.server = FleetServer(slots, n_robots, clock, picker, on_event,
                                          station=station, **controller_options)
     net = MemoryNetwork(clock, server, noise, seed)
     robots = [VirtualRobot(r, node, clock, net.connect, noise, seed) for r, node in enumerate(docks(n_robots))]
@@ -87,9 +91,8 @@ def run(n_robots=2, n_orders=300, rate_per_hr=200, seed=1, noise=None, station="
     waiting = False         # for a person to help a robot
     while source.sent < n_orders or not server.ctl.finished():
         clock.step()
-        picking = any(t.pick_start is not None and t.pick_end is None for t in server.ctl.active.values())
         helped, waiting = waiting and not server.faults, bool(server.faults)
-        if server.ctl.finished() or picking or helped or any(r.moving for r in robots):
+        if server.ctl.finished() or picker.job or helped or any(r.moving for r in robots):
             still_since = None
         elif still_since is None:
             still_since = clock.now()
@@ -102,6 +105,8 @@ def run(n_robots=2, n_orders=300, rate_per_hr=200, seed=1, noise=None, station="
 
 def print_report(r):
     print(f"  pod trips:             {r['trips']}")
+    if r["shelf_picks"]:
+        print(f"  picks from the shelf:  {r['shelf_picks']}")
     print(f"  order response time:   {r['resp_mean_min']:.2f} min average, {r['resp_p95_min']:.2f} min 95th percentile")
     print(f"  lines pooled late:     {r['late_lines']}")
     if "drops" in r:
@@ -120,8 +125,11 @@ def main():
     ap.add_argument("--rate", type=float, default=200, help="orders per hour")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--station", choices=("aisle", "bay"), default="aisle")
+    ap.add_argument("--shelf", type=int, default=0, choices=range(MAX_ON_SHELF + 1), metavar="N",
+                    help=f"keep the N best sellers on a shelf at the station (0 to {MAX_ON_SHELF})")
+    ap.add_argument("--no-early-setup", action="store_true", help="the picker doesn't get ready for the next pod")
     a = ap.parse_args()
-    r = run(a.robots, a.orders, a.rate, a.seed, station=a.station)
+    r = run(a.robots, a.orders, a.rate, a.seed, station=a.station, shelf=a.shelf, early_setup=not a.no_early_setup)
     print(f"\n{a.robots} robots, {a.station} station, {r['orders']} orders at {a.rate:g}/hr "
           f"({r['hours']:.1f} simulated hours)")
     print_report(r)

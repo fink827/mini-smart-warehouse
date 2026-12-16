@@ -58,6 +58,21 @@ def slot_abc(seed=None):
     return dict(zip(ranked, bins))
 
 
+SHELF = "shelf"             # where an item is if it's on the station shelf instead of in a pod
+MAX_ON_SHELF = 6            # the most that was tested
+
+
+def slot_with_shelf(n):
+    """ABC slotting with the `n` best sellers on a small shelf next to the picker. The rest
+    move up into the closest pods; the bins left empty are in the pod farthest away."""
+    if not 0 <= n <= MAX_ON_SHELF:
+        raise ValueError(f"the shelf can hold 0 to {MAX_ON_SHELF} products, not {n}")
+    skus, weights = make_skus()
+    ranked = sorted(skus, key=lambda s: -weights[s])
+    bins = [p for p in pods_by_distance() for _ in range(C.SKUS_PER_POD)]
+    return dict(zip(ranked, [SHELF] * n + bins))
+
+
 def slot_spread(width):
     """Congestion-aware ABC: like ABC, but the fastest movers are dealt out
     round-robin across the `width` closest pods instead of filling the closest

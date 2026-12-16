@@ -145,6 +145,23 @@ The pick point sits on the column-6 tape. While a robot is picking, nobody else 
 Every difference is statistically significant. With your current 2 robots, keep the station on the aisle. Without batching the bay wins from 3 robots on; with batches of 5, only at 4 robots. With pooling it was tested only at 4 robots, where it is the fastest layout (previous table). Practical takeaway for the build: mount the packing station so it can slide one cell (about 16 cm) east later, when robot 3 (no batching) or robot 4 (batching or pooling) arrives. The tape grid spans about 96 cm of the board's 122 cm width, so check the margin when you lay out the tape.
 
 
+## Seventh result: get ready early, and keep the best sellers at the station
+
+Two changes at the packing station, tested with the live controller and virtual robots whose timing varies (`python -m experiments.shelf`):
+
+- **Early setup**: the dashboard shows which pod comes next and what to take from it, so a picker with nothing to do can do 2 of the 4 seconds of fixed work per pod before it arrives.
+- **Station shelf**: the 3 or 6 best sellers sit on a small shelf next to the picker and never need a robot. The picker takes them when no pod is waiting. Each item taken costs 1 extra second for restocking.
+
+Average response time (order arrival to last item picked), 12 paired replications of 600 orders:
+
+| | 2 robots, 150 orders/hr | 4 robots, 300 orders/hr |
+| --- | ---: | ---: |
+| Neither | 83 s | 124 s |
+| Early setup | 72 s (−13% ± 2%) | 90 s (−27% ± 3%) |
+| Early setup + 3 products on the shelf | 42 s (−49% ± 2%) | 72 s (−42% ± 3%) |
+| Early setup + 6 products on the shelf | 32 s (−62% ± 2%) | 56 s (−55% ± 2%) |
+
+With 4 robots, 3 products on the shelf improve the average but not the slowest 5% of orders (95th percentile 174 s, against 167 s with early setup alone). The 2 seconds of setup and 1 second of restocking are assumptions until they are measured, and the model never lets the shelf run out. Results 1 to 6 don't include either change.
 
 ## Run the simulation
 
@@ -167,7 +184,11 @@ python -m experiments.spread       # congestion-aware slotting sweep
 python -m experiments.streaming    # experiment 3 (about 25 min on 2 cores)
 python -m experiments.streaming --part fleet
 python -m experiments.station    # aisle vs bay packing station
+python -m experiments.shelf        # early setup and the station shelf (about 5 min)
 python -m experiments.export_replay && python -m experiments.build_page   # docs/twin-lab.html
+
+python -m controller.live --virtual --dashboard            # run it live: you are the picker
+python -m controller.live --virtual --dashboard --shelf 3  # with the 3 best sellers on a shelf
 
 python -m unittest discover tests  # tests
 ```
@@ -192,6 +213,7 @@ Open `docs/twin-lab.html` in a browser for a side-by-side replay of both twins a
 | `experiments/spread.py` | Congestion-aware slotting sweep |
 | `experiments/streaming.py` | Experiment 3: release policies under Poisson arrivals |
 | `experiments/station.py` | Packing station on the aisle vs in a side bay |
+| `experiments/shelf.py` | Early setup and a shelf for the best sellers at the station |
 | `experiments/export_replay.py`, `build_page.py` | Build the interactive results page |
 | `tests/test_twin.py` | Planner, twin and slotting tests |
 

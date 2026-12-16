@@ -19,11 +19,13 @@ from warehouse.twin import docks
 
 
 class DeskCase(unittest.TestCase):
+    slotting = get_slotting("abc", 1)
+
     def setUp(self):
         self.addCleanup(F.set_station, "aisle")
         self.clock = SimClock()
         self.picker = StationPicker(self.clock)
-        self.slot = get_slotting("abc", 1)
+        self.slot = self.slotting
         self.server = self.picker.server = FleetServer(self.slot, 2, self.clock, self.picker)
         source = PoissonSource(self.clock, self.server.ctl.add_order, 0)
         self.desk = Desk(self.server, self.picker, source, rate=0, virtual=True)
