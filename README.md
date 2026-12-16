@@ -135,7 +135,7 @@ Same method, 4 robots, 5 paired replications of a 2-hour shift, rates 180 to 420
 
 Without batching, 4 robots can't keep up with 180 orders/hr on either layout (rates below 180 weren't tested): extra robots mostly add congestion at packing. With pooling, 4 robots stay stable at every rate tested and meet the 5-minute target up to 360/hr. The three layouts are nearly tied with pooling. The bay is 0.04 ± 0.02 min faster than the aisle station at 180/hr and statistically tied from 300/hr on; spreading is 0.07 ± 0.02 min slower at 180/hr and tied from 300/hr on.
 
-## Sixth result: from the third robot on, move packing off the aisle
+## Sixth result: keep packing on the aisle
 
 The pick point sits on the column-6 tape. While a robot is picking, nobody else can use that stretch of column 6 or wait right beside it. The alternative is a **bay**: the pick point one cell east of column 6, reached from (6,2) or (6,3). Every trip takes a short detour, but column 6 stays open. Throughput, 50 orders, ABC slotting, 20 paired replications (`python -m experiments.station`):
 
@@ -250,7 +250,7 @@ Open `docs/twin-lab.html` in a browser for a side-by-side replay of both twins a
 - [ ] Build robot 1 and calibrate the twin with measured timings
 - [ ] Overhead camera tracking and live dashboard
 - [ ] Second robot, running the fleet manager's planned routes
-- [ ] Packing bay layout (once a 3rd robot is planned)
+- [ ] Packing bay layout (only if a 4th robot runs without batching)
 - [ ] Physical experiments vs simulation predictions
 
 ## Tech
