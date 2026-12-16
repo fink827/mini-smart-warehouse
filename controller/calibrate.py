@@ -141,12 +141,13 @@ def estimate(timed):
 
 
 def picks_from_logs(folder):
-    """(units, seconds) of every pick that a person did, in all logs of runs with real robots."""
+    """(units, seconds) of every pick that a person did, in all logs of runs with real robots.
+    What they did before the pod arrived is added: PICK_SECONDS_BASE is for a picker who didn't."""
     out = []
     for path in sorted(Path(folder).glob("*.jsonl")):
         about, events = runlog.read(path)
         if not about["virtual"]:
-            out += [(e["units"], e["seconds"]) for e in events if e["kind"] == "picked" and not e["auto"]]
+            out += [(e["units"], e["seconds"] + e.get("prepared", 0)) for e in events if e["kind"] == "picked" and not e["auto"]]
     return out
 
 

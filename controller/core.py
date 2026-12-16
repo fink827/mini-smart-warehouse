@@ -11,11 +11,15 @@ and the controller calls
 Dispatching follows twin.py's "pool" policy: one robot per pod, and new order lines
 join a trip to the same pod that is still waiting for a robot. It also pools LATE:
 lines can join a trip that is already driving, until its pick starts.
+
+Items slotted on the station shelf (orders.SHELF) never need a robot. They wait in
+`shelf_queue` until the picker has no pod to pick from and asks for them with start_shelf().
 """
 import math
 
-from warehouse import fleet as F
+from warehouse import config as C, fleet as F
 from warehouse.layout import PODS, PICK
+from warehouse.orders import SHELF
 from warehouse.twin import docks
 from .adg import Graph
 
@@ -41,9 +45,19 @@ class Trip:
         return {oid for oid, _, _ in self.lines}
 
 
+class ShelfPick:
+    """Items of a few orders that the picker takes from the station shelf in one go."""
+
+    def __init__(self, number, lines, start):
+        self.id, self.lines, self.start, self.end = number, lines, start, None
+
+    units, orders = Trip.units, Trip.orders
+
+
 class Controller:
     def __init__(self, slotting, n_robots, clock, send, on_event=None, station="aisle",
-                 lookahead=3, late_pooling=True, record=False, real_turns=True):
+                 lookahead=3, late_pooling=True, record=False, real_turns=True,
+                 shelf_ready=None):
         F.set_station(station)      # fleet.py keeps the layout globally: one controller at a time
         self.slotting, self.n_robots, self.clock, self.send = slotting, n_robots, clock, send
         self.on_event = on_event or (lambda kind, info: None)
@@ -54,6 +68,10 @@ class Controller:
         self.queue = []             # trips waiting for a robot, oldest first
         self.active = {}            # pod -> trip that has it (this is the pod lock)
         self.trips = []             # finished trips
+        self.shelf_queue = []       # (order id, sku, units) to take from the station shelf, oldest first
+        self.shelf_pick = None      # the ShelfPick the picker is busy with
+        self.shelf_picks = []       # finished ones
+        self.shelf_ready = shelf_ready or (lambda: None)    # called when shelf_queue gets longer
         self.idle = set(range(n_robots))
         self.available = set(range(n_robots))            # online and healthy, see set_available()
         self.here = dict(enumerate(docks(n_robots)))     # robot -> node where its last plan ended
@@ -84,11 +102,15 @@ class Controller:
         self.orders[oid] = {"lines": list(merged.items()), "arrive": self.clock.now(),
                             "open": len(by_pod), "picked": None}
         self.on_event("order", {"order": oid, "lines": self.orders[oid]["lines"]})
+        on_shelf = by_pod.pop(SHELF, [])
         for pod, plines in by_pod.items():
             trip = self._trip_for(pod)
             trip.lines += plines
             if trip.robot is not None:
                 trip.late_lines += len(plines)
+        if on_shelf:
+            self.shelf_queue += on_shelf
+            self.shelf_ready()
         self._advance()
         return oid
 
@@ -192,12 +214,7 @@ class Controller:
             trip.pick_end = self.clock.now()
             self.on_event("picked", {"trip": trip.id, "robot": rid, "pod": trip.pod, "units": act.units,
                                      "seconds": trip.pick_end - trip.pick_start})
-            for oid in sorted(trip.orders):
-                order = self.orders[oid]
-                order["open"] -= 1
-                if order["open"] == 0:
-                    order["picked"] = trip.pick_end
-                    self.on_event("order_done", {"order": oid})
+            self._picked(trip.orders)
         elif act.op == "lower":
             trip.end = self.clock.now()
             del self.active[trip.pod]
@@ -206,6 +223,41 @@ class Controller:
             self.on_event("trip_done", {"trip": trip.id, "robot": rid, "pod": trip.pod})
         self._advance()
 
+    def _picked(self, orders):
+        """One pod's (or the shelf's) share of these orders is complete."""
+        for oid in sorted(orders):
+            order = self.orders[oid]
+            order["open"] -= 1
+            if order["open"] == 0:
+                order["picked"] = self.clock.now()
+                self.on_event("order_done", {"order": oid})
+
+    def next_pick(self):
+        """The trip whose pod the picker gets next, or None. Lines can still join it."""
+        picks = [a for todo in self.graph.todo.values() for a in todo
+                 if a.op == "pick" and a.trip.pick_start is None]
+        return min(picks, key=lambda a: a.ts).trip if picks else None
+
+    # ------------------------------------------------------------ station shelf
+    def start_shelf(self):
+        """The picker turns to the shelf: the oldest few orders. Returns a ShelfPick."""
+        if self.shelf_pick or not self.shelf_queue:
+            raise ValueError("there is nothing to start on the shelf")
+        orders = list(dict.fromkeys(oid for oid, _, _ in self.shelf_queue))[:C.SHELF_BATCH]
+        lines = [x for x in self.shelf_queue if x[0] in orders]
+        del self.shelf_queue[:len(lines)]
+        self.shelf_pick = ShelfPick(len(self.shelf_picks), lines, self.clock.now())
+        self.on_event("shelf_start", {"lines": lines})
+        return self.shelf_pick
+
+    def shelf_done(self):
+        """The picker has taken (and replaced) everything in `shelf_pick`."""
+        pick, self.shelf_pick = self.shelf_pick, None
+        pick.end = self.clock.now()
+        self.shelf_picks.append(pick)
+        self.on_event("shelf_picked", {"pick": pick.id, "units": pick.units, "seconds": pick.end - pick.start})
+        self._picked(pick.orders)
+
     def finished(self):
         """True when every order is picked and every pod is back home."""
-        return not self.queue and not self.active
+        return not (self.queue or self.active or self.shelf_queue or self.shelf_pick)

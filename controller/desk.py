@@ -9,6 +9,7 @@ from collections import deque
 
 from warehouse import config as C, fleet as F
 from warehouse.layout import PICK, PODS
+from warehouse.orders import SHELF
 from .adg import RELEASED
 from .virtual import NO_NOISE, VirtualPicker
 
@@ -16,7 +17,7 @@ MAX_RATE = 600      # orders per hour; the highest rate tested in Experiment 3
 
 
 def bins(slotting):
-    """Which bin of its pod each item is in, 1 at the top: {sku: bin number}."""
+    """Which bin of its pod (or of the shelf) each item is in, 1 at the top: {sku: bin number}."""
     count, out = {}, {}
     for sku in sorted(slotting):
         pod = slotting[sku]
@@ -28,35 +29,45 @@ class StationPicker(VirtualPicker):
     """The person at the packing station: waits for the "Picked" button, or presses it
     by itself after a realistic time when `auto` is on."""
 
-    def __init__(self, clock, noise=NO_NOISE, seed=1, auto=False):
-        super().__init__(clock, noise, seed)
+    def __init__(self, clock, noise=NO_NOISE, seed=1, early_setup=True, auto=False):
+        super().__init__(clock, noise, seed, early_setup)
         self.auto = auto
         self.waiting = {}           # robot -> (pick action, when the pod was ready)
 
     def start(self, act):
         self.waiting[act.rid] = (act, self.clock.now())
-        if self.auto:
-            self._press_later(act)
+        super().start(act)
 
     def set_auto(self, on):
         self.auto = on
-        if on:
-            for act, _ in self.waiting.values():
-                self._press_later(act)
+        if on and self.job:
+            self._begin(self.job)
 
-    def _press_later(self, act):
-        self.clock.call_later(self.seconds(act), self._press, act)
+    def _begin(self, job):
+        if self.auto:
+            self.clock.call_later(self.seconds(job), self._press, job)
 
-    def _press(self, act):
-        if self.auto and act.rid in self.waiting and self.waiting[act.rid][0] is act:
-            self.picked(act.rid, act.trip.id)
+    def _press(self, job):
+        if self.auto and self.job is job:
+            self._finish(job)
 
+    def _finish(self, job):
+        if job.act:
+            del self.waiting[job.act.rid]
+        super()._finish(job)
+
+    # The numbers in these two guard against a second click landing on the next job.
     def picked(self, rid, trip):
-        """`trip` guards against a second click landing on the next pod."""
-        if rid not in self.waiting or self.waiting[rid][0].trip.id != trip:
-            raise ValueError("that pod has already been picked")
-        _, start = self.waiting.pop(rid)
-        self._finish(rid, start)
+        act = self.job and self.job.act
+        if not act or (act.rid, act.trip.id) != (rid, trip):
+            raise ValueError("that isn't what is being picked now")
+        self._finish(self.job)
+
+    def picked_shelf(self, number):
+        shelf = self.job and self.job.shelf
+        if not shelf or shelf.id != number:
+            raise ValueError("that isn't what is being picked now")
+        self._finish(self.job)
 
 
 class Desk:
@@ -106,6 +117,8 @@ class Desk:
             self.ctl.add_order([tuple(x) for x in lines])
         elif do == "picked":
             self.picker.picked(self._rid(msg), msg.get("trip"))
+        elif do == "shelf picked":
+            self.picker.picked_shelf(msg.get("pick"))
         elif do == "resume":
             self.server.resume(self._rid(msg))
         elif do == "auto":
@@ -132,6 +145,7 @@ class Desk:
             "t": round(now, 2), "running": self.running, "rate": self.rate, "virtual": self.virtual,
             "auto": self.picker.auto, "robots": robots, "pods": self._pods(robots),
             "picks": [self._pick(rid, *w) for rid, w in sorted(self.picker.waiting.items())],
+            "shelf": self._shelf(), "next": self._next(),
             "orders": self._orders(), "kpi": self._kpi(), "events": list(self.events),
         }
 
@@ -140,7 +154,7 @@ class Desk:
         return {"cols": C.GRID_COLS, "rows": C.GRID_ROWS, "pods": PODS, "pick": F.pick_xy(),
                 "pick_between": C.PICK_BETWEEN, "station": self.ctl.station, "max_rate": MAX_RATE,
                 "docks": [self.ctl.here[r] for r in range(self.ctl.n_robots)],
-                "bins": C.SKUS_PER_POD,
+                "bins": C.SKUS_PER_POD, "shelf": sum(p == SHELF for p in self.ctl.slotting.values()),
                 "items": [{"sku": s, "pod": self.ctl.slotting[s], "bin": self.bins[s]}
                           for s in sorted(self.ctl.slotting)]}
 
@@ -204,14 +218,30 @@ class Desk:
             lines[trip.pod] = lines.get(trip.pod, 0) + len(trip.lines)
         return {pod: {"robot": carried.get(pod), "lines": lines.get(pod, 0)} for pod in PODS}
 
-    def _pick(self, rid, act, start):
+    def _items(self, lines):
+        """What to take, per bin."""
         items = {}
-        for oid, sku, units in act.trip.lines:
+        for oid, sku, units in lines:
             item = items.setdefault(sku, {"sku": sku, "bin": self.bins[sku], "units": 0, "orders": []})
             item["units"] += units
             item["orders"].append([oid, units])
+        return sorted(items.values(), key=lambda i: i["bin"])
+
+    def _pick(self, rid, act, start):
         return {"robot": rid, "trip": act.trip.id, "pod": act.trip.pod, "seconds": round(self.clock.now() - start, 1),
-                "units": act.trip.units, "items": sorted(items.values(), key=lambda i: i["bin"])}
+                "units": act.trip.units, "items": self._items(act.trip.lines)}
+
+    def _shelf(self):
+        """The station shelf: items waiting, and what is being taken from it now."""
+        pick = self.ctl.shelf_pick
+        return {"waiting": sum(u for _, _, u in self.ctl.shelf_queue),
+                "pick": pick and {"pick": pick.id, "seconds": round(self.clock.now() - pick.start, 1),
+                                  "units": pick.units, "items": self._items(pick.lines)}}
+
+    def _next(self):
+        """The pod to get ready for. More items can join until it arrives."""
+        trip = self.ctl.next_pick()
+        return trip and {"robot": trip.robot, "pod": trip.pod, "units": trip.units, "items": self._items(trip.lines)}
 
     def _orders(self):
         where = {}                      # (order, item) -> what its trip is doing
@@ -222,6 +252,10 @@ class Desk:
             if trip.pick_end is None:
                 for oid, sku, _ in trip.lines:
                     where[oid, sku] = "packing" if trip.pick_start is not None else f"R{trip.robot}"
+        for oid, sku, _ in self.ctl.shelf_queue:
+            where[oid, sku] = "queued"
+        for oid, sku, _ in self.ctl.shelf_pick.lines if self.ctl.shelf_pick else ():
+            where[oid, sku] = "packing"
         out = []
         for oid, o in self.ctl.orders.items():
             if o["picked"] is None:

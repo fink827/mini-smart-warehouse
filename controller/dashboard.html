@@ -72,12 +72,16 @@ main > div { display: grid; gap: 16px; }
 #pick .head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
 #pick .head strong { font-size: 30px; letter-spacing: -.02em; line-height: 1; }
 #pick .head .num { margin-left: auto; }
+#pick .next .head { margin: 0 0 4px; }
 .bin { display: grid; grid-template-columns: 62px 1fr auto; align-items: center; gap: 12px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 6px; }
 .bin.none { color: var(--ink-2); border-style: dashed; padding-block: 5px; }
 .bin b { font-size: 20px; }
 .bin small { display: block; color: var(--ink-2); font-size: 13px; }
 .bin .take { font-size: 26px; font-weight: 650; }
 #picked { width: 100%; margin-top: 8px; padding: 18px; font-size: 22px; border-radius: 10px; }
+.next { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.next .head strong { font-size: 20px; }
+.next .items { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .auto { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; color: var(--ink-2); }
 .auto input { accent-color: var(--accent); width: 16px; height: 16px; }
 
@@ -180,7 +184,7 @@ const duration = t => t == null ? "–" : t < 60 ? `${t} s` : `${(t / 60).toFixe
 const badge = id => { const b = el("span", { class: "dot" }, `R${id}`); b.style.background = color(id); return b; };
 
 // ------------------------------------------------------------------ floor
-let layout, robotMarks = [], podMarks = {};
+let layout, robotMarks = [], podMarks = {}, shelfCount;
 function drawFloor() {
   const { cols, rows, pods, pick, pick_between: [a, b], station, docks } = layout;
   const svg = $("board"), right = Math.max(cols - 1, pick[0]) + 1.45;
@@ -192,6 +196,13 @@ function drawFloor() {
   svg.append(s("line", { x1: pick[0] - .16, y1: pick[1], x2: pick[0] + .16, y2: pick[1], ...tape }));
   svg.append(s("rect", { x: pick[0] + .5, y: pick[1] - .85, width: .6, height: 1.7, rx: .09, fill: "#e7ebf0", stroke: "#b9c1ca", "stroke-width": .02 }));
   svg.append(s("text", { transform: `translate(${pick[0] + .8} ${pick[1]}) rotate(90)`, fill: "#3d444c" }, "Packing"));
+  if (layout.shelf) {
+    const x = pick[0] + .5, y = pick[1] + 1;
+    svg.append(s("rect", { x, y, width: .6, height: 1.1, rx: .07, fill: "#e8c48d", stroke: "#8d6630", "stroke-width": .025 }));
+    svg.append(s("text", { transform: `translate(${x + .3} ${y + .6}) rotate(90)`, fill: "#3b2a10" }, "Shelf"));
+    shelfCount = s("g", { transform: `translate(${x + .57} ${y + .03})` }, s("circle", { r: .15, fill: "#191919" }), s("text", { fill: "#fff", style: "font-size:.17px" }));
+    svg.append(shelfCount);
+  }
   docks.forEach((d, i) => svg.append(s("rect", { x: d[0] - .38, y: d[1] - .38, width: .76, height: .76, rx: .1, fill: "none", stroke: color(i), "stroke-width": .025, "stroke-dasharray": ".08 .07" })));
   for (const n of Object.values(pods)) svg.append(s("rect", { x: n[0] - .36, y: n[1] - .36, width: .72, height: .72, rx: .07, fill: "#fdfdfb", "fill-opacity": .75, stroke: "#b48a4e", "stroke-width": .02, "stroke-dasharray": ".06 .06" }));
   const routes = s("g", { fill: "none", "stroke-linejoin": "round", "stroke-linecap": "round" }), movers = s("g", {}), lifted = s("g", {});
@@ -216,6 +227,10 @@ function drawFloor() {
   svg.append(lifted);
 }
 function moveFloor(d) {
+  if (shelfCount) {
+    const n = d.shelf.waiting + (d.shelf.pick ? d.shelf.pick.units : 0);
+    shelfCount.style.display = n ? "" : "none"; shelfCount.lastChild.textContent = n;
+  }
   d.robots.forEach((r, i) => {
     const m = robotMarks[i];
     // Turn the short way round instead of unwinding through 360 degrees.
@@ -238,24 +253,32 @@ function moveFloor(d) {
 }
 
 // ------------------------------------------------------------------ panels
-function pickPanel({ pick, coming, auto, running }) {
+/** What to get ready for: saves time once the pod is there. */
+function nextPanel(next) {
+  return el("div", { class: "next" }, el("div", { class: "head" }, el("span", { class: "quiet" }, "Up next"), el("strong", {}, `Pod ${next.pod}`), badge(next.robot)),
+    el("div", { class: "items num" }, ...next.items.map(i => el("span", {}, `${i.units} × ${i.sku} `, el("span", { class: "quiet" }, `bin ${i.bin}`)))));
+}
+function pickPanel({ pick, shelf, next, podWaiting, auto, running }) {
   const toggle = el("label", { class: "auto" }, el("input", { type: "checkbox", id: "auto" }), "Pick automatically, at a typical person's pace");
   toggle.firstChild.checked = auto;
   toggle.firstChild.onchange = e => command({ do: "auto", on: e.target.checked });
-  if (!pick) return [el("h2", {}, "Packing station"),
-    el("div", { class: "empty quiet" }, coming || (running ? "No pod at the station. The next one will show up here." : "Press Start to put the robots to work.")), toggle];
-  const rows = [];
-  for (let b = 1; b <= layout.bins; b++) {
-    const here = pick.items.filter(i => i.bin === b);
+  const after = next ? nextPanel(next) : null;
+  if (!pick && !shelf) return [el("h2", {}, "Packing station"),
+    el("div", { class: "empty quiet" }, !running ? "Press Start to put the robots to work." : next ? "No pod at the station yet. Get ready for the next one." : "No pod at the station. The next one will show up here."), after, toggle].filter(x => x);
+  const rows = [], job = shelf || pick;
+  for (let b = 1; b <= (shelf ? layout.shelf : layout.bins); b++) {
+    const here = job.items.filter(i => i.bin === b);
     if (!here.length) rows.push(el("div", { class: "bin none" }, el("span", {}, `Bin ${b}`), el("span", {}, "nothing to take")));
     for (const i of here) rows.push(el("div", { class: "bin" }, el("span", {}, `Bin ${b}`),
       el("span", {}, el("b", {}, i.sku), el("small", {}, i.orders.length > 1 ? "orders " + i.orders.map(([o, n]) => `${o} (${n})`).join(", ") : `order ${i.orders[0][0]}`)),
       el("span", { class: "take num" }, `× ${i.units}`)));
   }
+  const done = shelf ? { do: "shelf picked", pick: shelf.pick } : { do: "picked", robot: pick.robot, trip: pick.trip };
   return [el("h2", {}, "Packing station"),
-    el("div", { class: "head" }, el("strong", {}, `Pod ${pick.pod}`), badge(pick.robot), el("span", { class: "quiet num", id: "pick-time" })),
-    ...rows, el("button", { class: "primary", id: "picked", onclick: e => { e.target.disabled = true; command({ do: "picked", robot: pick.robot, trip: pick.trip }).then(ok => { if (!ok) e.target.disabled = false; }); } },
-      `Picked ${pick.units} ${pick.units === 1 ? "item" : "items"}`), toggle];
+    el("div", { class: "head" }, el("strong", {}, shelf ? "Shelf" : `Pod ${pick.pod}`), shelf ? null : badge(pick.robot), el("span", { class: "quiet num", id: "pick-time" })),
+    ...rows, el("button", { class: "primary", id: "picked", onclick: e => { e.target.disabled = true; command(done).then(ok => { if (!ok) e.target.disabled = false; }); } },
+      `Picked ${job.units} ${job.units === 1 ? "item" : "items"}`),
+    podWaiting ? el("div", { class: "next quiet" }, `Pod ${podWaiting} is waiting. Finish the shelf items first.`) : after, toggle].filter(x => x);
 }
 
 function update(d) {
@@ -275,11 +298,11 @@ function update(d) {
   show("kpis", [[k.done, "orders done"], [k.open, "orders open"], [k.per_hour ?? "–", "orders per hour"], [duration(k.mean_s), "average response"],
     [duration(k.p95_s), "95% of orders within"], [k.lines_per_trip ?? "–", "order lines per pod trip"]], x => x.map(([v, label]) => el("div", {}, el("strong", {}, String(v)), el("span", {}, label))));
 
-  const pick = d.picks[0], next = d.robots.find(r => r.status.startsWith("arriving"));
-  const { seconds, ...fixed } = pick || {};
-  show("pick", { pick: pick ? fixed : null, coming: !pick && next ? `Robot ${next.id} is ${next.status}.` : null, auto: d.auto, running: d.running }, pickPanel);
-  $("pick").classList.toggle("ready", !!pick);
-  if (pick) $("pick-time").textContent = `waiting ${clockTime(seconds)}`;
+  const shelf = d.shelf.pick, pick = shelf ? null : d.picks[0], job = shelf || pick;
+  const { seconds, ...fixed } = job || {};
+  show("pick", { pick: pick ? fixed : null, shelf: shelf ? fixed : null, next: d.next, podWaiting: shelf && d.picks[0]?.pod, auto: d.auto, running: d.running }, pickPanel);
+  $("pick").classList.toggle("ready", !!job);
+  if (job) $("pick-time").textContent = `waiting ${clockTime(seconds)}`;
 
   show("robots", d.robots.map(r => [r.id, r.status, r.battery]), rs => rs.map(([id, status, battery]) =>
     el("tr", {}, el("td", {}, badge(id)), el("td", {}, status[0].toUpperCase() + status.slice(1)), el("td", { class: "quiet num" }, battery == null ? "" : `${battery.toFixed(1)} V`))));
@@ -287,7 +310,7 @@ function update(d) {
   const orders = d.orders.slice(0, 60);
   show("orders", orders, os => !os.length ? el("tr", {}, el("td", { class: "quiet", style: "text-align:left" }, "Nothing waiting. Orders arrive at random, or add one yourself.")) : os.map(o =>
     el("tr", {}, el("td", { class: "num" }, `#${o.id}`), el("td", {}, ...o.lines.map(l => el("span", { class: "line" + (l.where === "picked" ? " picked" : ""), title: l.where },
-      `${l.units} × ${l.sku} `, el("span", { class: "quiet" }, l.where === "picked" ? "" : l.where === "queued" ? `in ${l.pod}` : l.where === "packing" ? `${l.pod}, packing` : `${l.pod}, ${l.where}`)))), el("td", { class: "quiet num" }, clockTime(o.age)))));
+      `${l.units} × ${l.sku} `, el("span", { class: "quiet" }, l.where === "picked" ? "" : l.pod === "shelf" ? "on the shelf" : l.where === "queued" ? `in ${l.pod}` : l.where === "packing" ? `${l.pod}, packing` : `${l.pod}, ${l.where}`)))), el("td", { class: "quiet num" }, clockTime(o.age)))));
   show("log", d.events, es => es.length ? es.map(e => el("tr", {}, el("td", { class: "quiet num" }, clockTime(e.t)), el("td", { style: "text-align:left;white-space:normal" }, e.text[0].toUpperCase() + e.text.slice(1)))) : el("tr", {}, el("td", { class: "quiet", style: "text-align:left" }, "Nothing yet.")));
 }
 
@@ -295,7 +318,7 @@ function update(d) {
 $("rate").oninput = e => $("rate-out").textContent = `${e.target.value} per hour`;
 $("rate").onchange = e => { command({ do: "rate", rate: +e.target.value }); e.target.blur(); };
 function addRow() {
-  const pick = el("select", { "aria-label": "Item" }, ...layout.items.map(i => el("option", { value: i.sku }, `${i.sku} (pod ${i.pod}, bin ${i.bin})`)));
+  const pick = el("select", { "aria-label": "Item" }, ...layout.items.map(i => el("option", { value: i.sku }, `${i.sku} (${i.pod === "shelf" ? "shelf" : `pod ${i.pod}`}, bin ${i.bin})`)));
   $("rows").append(el("div", { class: "row" }, pick, el("input", { type: "number", min: 1, max: 99, value: 1, required: true, "aria-label": "Quantity" })));
 }
 $("more").onclick = addRow;
