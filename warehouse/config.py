@@ -31,6 +31,12 @@ SETUP_SECONDS = 2.0        # part of PICK_SECONDS_BASE the picker can do before 
 REFILL_SECONDS_PER_UNIT = 1.0   # restocking the station shelf, per item taken from it
 SHELF_BATCH = 3            # most orders picked from the station shelf in one go
 
+# ---- Overhead camera (millimetres) — MEASURE THESE ----
+CELL_MM = 160              # between two tape lines
+CAMERA_HEIGHT_MM = 1300    # camera lens above the board
+ROBOT_MARKER_MM = 60       # top of the robot above the board
+POD_MARKER_MM = 150        # top of a pod above the board, standing on the floor
+
 # ---- Demand ----
 SKUS_PER_POD = 3           # bins per pod
 ZIPF_S = 1.1               # demand skew: higher = a few items get most orders

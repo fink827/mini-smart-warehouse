@@ -7,13 +7,28 @@ import math
 import statistics
 from collections import deque
 
+from camera.watch import STALE_S, Expected, Watch
 from warehouse import config as C, fleet as F
 from warehouse.layout import PICK, PODS
 from warehouse.orders import SHELF
+from . import protocol as P
 from .adg import RELEASED
+from .server import COMPASS
 from .virtual import NO_NOISE, VirtualPicker
 
+SILENT_S = 2 * P.PING_S     # a robot that hasn't answered for this long may have lost its connection
 MAX_RATE = 600      # orders per hour; the highest rate tested in Experiment 3
+
+
+def place(x, y):
+    """For the operator, e.g. "column 3, row 2"."""
+    def number(v):
+        return f"{round(v)}" if abs(v - round(v)) < 0.15 else f"{v:.1f}"
+    return f"column {number(x)}, row {number(y)}"
+
+
+def facing(heading):
+    return ("east", "north", "west", "south")[round(heading / 90) % 4]
 
 
 def bins(slotting):
@@ -71,7 +86,9 @@ class StationPicker(VirtualPicker):
 
 
 class Desk:
-    def __init__(self, server, picker, source, rate=100, virtual=False):
+    def __init__(self, server, picker, source, rate=100, virtual=False, camera=None):
+        """`camera` (optional) is called without arguments and returns (how old the newest
+        picture is in seconds, tracker.Seen), or None if there is none yet."""
         self.server, self.ctl, self.clock = server, server.ctl, server.clock
         self.picker, self.source, self.rate, self.virtual = picker, source, rate, virtual
         self.bins = bins(self.ctl.slotting)
@@ -79,6 +96,7 @@ class Desk:
         self.events = deque(maxlen=40)
         self.run_s = 0.0                # time spent running, for orders per hour
         self._seen = self.clock.now()
+        self.camera, self.watch = camera, Watch(server.on_event)
         self._drive = {}                # robot -> [number of its current action, seconds spent on it]
         server.stopped = True           # nothing moves until Start
         source.set_rate(0)
@@ -144,12 +162,13 @@ class Desk:
         if self.running:
             self.run_s += dt
         robots = [self._robot(rid, dt) for rid in range(self.ctl.n_robots)]
+        camera = self._look(robots)
         return {
             "t": round(now, 2), "running": self.running, "rate": self.rate, "virtual": self.virtual,
             "auto": self.picker.auto, "robots": robots, "pods": self._pods(robots),
             "picks": [self._pick(rid, *w) for rid, w in sorted(self.picker.waiting.items())],
             "shelf": self._shelf(), "next": self._next(),
-            "orders": self._orders(), "kpi": self._kpi(), "events": list(self.events),
+            "camera": camera, "orders": self._orders(), "kpi": self._kpi(), "events": list(self.events),
         }
 
     def layout(self):
@@ -187,6 +206,61 @@ class Desk:
                 "battery": self.server.battery.get(rid), "pod": act.trip.pod if act else None,
                 "loaded": loaded, "status": self._status(rid, act, loaded, online, fault),
                 "route": [F.node_xy(a.b) for a in todo if a.op == "move"][:self._leg(todo)]}
+
+    # ------------------------------------------------------------ overhead camera
+    def _look(self, robots):
+        """Compare the newest picture with where the robots should be. Adds "astray" and "unseen"
+        to `robots`; returns what the camera itself has to report."""
+        watch = self.watch
+        latest = self.camera and self.camera()
+        trouble = None
+        if not self.camera:
+            return None
+        if latest is None:
+            trouble = "starting"
+        elif latest[0] > STALE_S:
+            trouble = "the camera gives no new pictures"
+        elif latest[1].trouble:
+            trouble = latest[1].trouble
+        else:
+            watch.check(self.clock.now(), latest[1], {r["id"]: self._expected(r["id"]) for r in robots})
+        for r in robots:
+            rid = r["id"]
+            r["unseen"] = not trouble and rid in watch.unseen
+            r["astray"] = None if trouble or rid not in watch.astray else self._astray(rid)
+        return {"trouble": trouble}
+
+    def _expected(self, rid):
+        """Where the camera should see this robot."""
+        todo, fault = self.ctl.graph.todo[rid], self.server.faults.get(rid)
+        act = todo[0] if todo else None
+        pod = act.trip.pod if act and act.up else None
+        if fault:
+            node, heading = fault["node"], fault["heading"]
+        elif act is None:
+            node, heading = self.ctl.here[rid], self.ctl.graph.heading[rid]
+        elif act.op == "move" and act.state == RELEASED:
+            # When the connection is gone, it may have done more than it could tell.
+            conn = self.server.online.get(rid)
+            fresh = conn and self.clock.now() - conn.heard < SILENT_S
+            moves = [a for a in todo if a.op == "move" and a.state == RELEASED][:1 if fresh else None]
+            hidden = not pod and any(n in PODS.values() for a in moves for n in (a.a, a.b))
+            return Expected([(F.node_xy(a.a), F.node_xy(a.b)) for a in moves], None, pod, hidden)
+        else:
+            node, heading = act.a, act.heading
+        return Expected([(F.node_xy(node),) * 2], heading, pod, not pod and node in PODS.values())
+
+    def _astray(self, rid):
+        x, y, heading = self.watch.where[rid]
+        todo = self.ctl.graph.todo[rid]
+        why = (f"the camera sees it at {place(x, y)}" if self.watch.astray[rid] == "place"
+               else f"the camera sees it facing {facing(heading)}")
+        if todo:
+            fix = "press Pause, then switch the robot off and on: this page will say where to put it"
+        else:
+            fix = (f"put it on {place(*F.node_xy(self.ctl.here[rid]))}, "
+                   f"facing {COMPASS[self.ctl.graph.heading[rid]]}")
+        return {"why": why, "fix": fix, "x": round(x, 3), "y": round(y, 3)}
 
     @staticmethod
     def _leg(todo):

@@ -1,0 +1,1 @@
+opencv-python-headless>=4.8    # only for the overhead camera; brings NumPy along
