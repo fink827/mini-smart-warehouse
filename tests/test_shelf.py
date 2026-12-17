@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from collections import Counter
 from pathlib import Path
+from types import SimpleNamespace
 
 from controller import calibrate, live, runlog
 from controller.core import Controller
@@ -73,6 +74,7 @@ class Orders(unittest.TestCase):
 class FakeAct:
     def __init__(self, rid, units):
         self.rid, self.units, self.a = rid, units, (6, 2)
+        self.trip = SimpleNamespace(lines=[(0, REST[0], units)])       # for the oldest order
 
 
 class Picker(unittest.TestCase):
@@ -116,7 +118,7 @@ class Picker(unittest.TestCase):
         self.finish()
         self.assertEqual(self.jobs, [("pick", 10, 16)])
 
-    def test_pods_come_first_but_work_is_not_interrupted(self):
+    def test_older_pod_comes_first_but_work_is_not_interrupted(self):
         self.clock.call_later(1, self.ctl.add_order, [(TOP[0], 1)])     # 4 + 2 + 1 s
         self.clock.call_later(2, self.ctl.add_order, [(TOP[0], 2)])     # 4 + 4 + 2 s
         self.pod(3, 0, 1)
@@ -155,6 +157,21 @@ class WholeSystem(unittest.TestCase):
 
 class Desks(DeskCase):
     slotting = slot_with_shelf(3)
+
+    def test_shelf_gets_its_turn_before_a_newer_pod(self):
+        pod = self.slot[REST[0]]
+        self.do("order", lines=[[REST[0], 1]])          # its pod comes first
+        self.do("start")
+        self.wait_for(lambda: self.picker.job)
+        self.do("order", lines=[[TOP[0], 1]])           # then the shelf
+        self.wait(1)
+        other = next(s for s in REST if self.slot[s] != pod)
+        self.do("order", lines=[[other, 1]])            # then another pod, which arrives meanwhile
+        self.wait_for(lambda: self.picker.docked)
+        self.do("auto", on=True)
+        self.wait_for(self.server.ctl.finished)
+        done = [self.server.ctl.orders[i]["picked"] for i in range(3)]
+        self.assertEqual(done, sorted(done))
 
     def test_shelf_panel_and_button(self):
         self.do("start")

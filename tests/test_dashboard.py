@@ -113,6 +113,19 @@ class Desks(DeskCase):
         self.do("auto", on=True)
         self.wait_for(self.server.ctl.finished)
 
+    def test_switching_automatic_picking_off_and_on_does_not_cut_a_pick_short(self):
+        self.do("order", lines=[[self.item("B4"), 1]])
+        self.do("start")
+        self.do("auto", on=True)
+        self.wait_for(lambda: self.picker.job)
+        self.do("auto", on=False)
+        self.do("order", lines=[[self.item("B4"), 20]])
+        self.do("auto", on=True)
+        self.do("auto", on=True)
+        start = self.clock.now()
+        self.wait_for(self.server.ctl.finished)
+        self.assertGreaterEqual(self.clock.now() - start, 21 * C.PICK_SECONDS_PER_UNIT)
+
     def test_map_follows_the_robots(self):
         self.do("order", lines=[[self.item("A1"), 1]])
         self.do("start")

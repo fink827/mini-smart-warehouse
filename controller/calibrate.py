@@ -268,8 +268,8 @@ def main():
     ap.add_argument("--station", choices=F.LAYOUTS, default="column",
                     help="aisle: the board has a mark across the tape between rows 2 and 3 of column 6")
     a = ap.parse_args()
-    if a.laps < 2:
-        ap.error("--laps must be at least 2")
+    if a.laps < 3:
+        ap.error("--laps must be at least 3: it takes 3 lifts to see whether they agree")
     values = {}
     try:
         if not a.picks_only:

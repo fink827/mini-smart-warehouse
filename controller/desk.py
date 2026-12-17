@@ -54,8 +54,8 @@ class StationPicker(VirtualPicker):
         super().start(act)
 
     def set_auto(self, on):
-        self.auto = on
-        if on and self.job:
+        was, self.auto = self.auto, on
+        if on and not was and self.job:
             self._begin(self.job)
 
     def _begin(self, job):
@@ -63,9 +63,9 @@ class StationPicker(VirtualPicker):
         if self.auto:
             super()._begin(job)
 
-    def _press(self, job):
+    def _press(self, job, run):
         if self.auto and self.job is job:
-            super()._press(job)
+            super()._press(job, run)
 
     def _finish(self, job):
         if job.act:

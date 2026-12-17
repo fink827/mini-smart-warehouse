@@ -217,13 +217,14 @@ class Job:
     def __init__(self, start, act=None, shelf=None, prepared=0.0):
         self.start, self.act, self.shelf, self.prepared = start, act, shelf, prepared
         self.extra = 0.0            # seconds for items that joined since it began
+        self.run = 0                # how often it was timed from the start; only the last one counts
 
 
 class VirtualPicker:
     """A person at the packing station who works at config.py's pace, more or less.
 
-    One thing at a time: pods first, the station shelf when no pod is waiting. Whatever was
-    started gets finished. With `early_setup` a picker with nothing to do gets ready for the
+    One thing at a time: a waiting pod, or the station shelf if no pod is waiting or if an order
+    for the shelf is older than the pod's oldest. Whatever was started gets finished. With `early_setup` a picker with nothing to do gets ready for the
     next pod (see Desk: "up next"), which saves up to SETUP_SECONDS once it arrives."""
 
     def __init__(self, clock, noise=NO_NOISE, seed=1, early_setup=True):
@@ -259,7 +260,7 @@ class VirtualPicker:
         if self.job:
             return
         now = self.clock.now()
-        if self.docked:
+        if self.docked and not self._shelf_first(self.docked[0]):
             ready = min(C.SETUP_SECONDS, C.PICK_SECONDS_BASE, now - self.free_since) if self.early_setup else 0.0
             act = self.docked.pop(0)
             self.job = Job(now, act=act, prepared=ready - self._reach(act, now))
@@ -269,6 +270,13 @@ class VirtualPicker:
             return
         self._begin(self.job)
 
+    def _shelf_first(self, act):
+        """Has an order waited for the shelf longer than any has for this pod? Otherwise the
+        shelf never gets its turn when the next pod is always there already."""
+        queue, orders = self.server.ctl.shelf_queue, self.server.ctl.orders
+        return bool(queue) and (orders[queue[0][0]]["arrive"]
+                                < min(orders[oid]["arrive"] for oid, _, _ in act.trip.lines))
+
     def _reach(self, act, now):
         """Seconds to get to this pod from the one before, if they stand at different spots."""
         spot = F.node_xy(act.a)
@@ -277,12 +285,15 @@ class VirtualPicker:
         return max(0.0, C.REACH_SECONDS_PER_CELL * cells - free)
 
     def _begin(self, job):
-        self.clock.call_later(self.seconds(job), self._press, job)
+        job.run += 1
+        self.clock.call_later(self.seconds(job), self._press, job, job.run)
 
-    def _press(self, job):
+    def _press(self, job, run):
+        if run != job.run:
+            return
         if job.extra:
             extra, job.extra = job.extra, 0.0
-            self.clock.call_later(extra, self._press, job)
+            self.clock.call_later(extra, self._press, job, run)
         else:
             self._finish(job)
 
