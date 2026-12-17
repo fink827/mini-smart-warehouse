@@ -184,10 +184,10 @@ Average response time (order arrival to last item picked), 12 paired replication
 
 | | 2 robots, 150 orders/hr | 4 robots, 300 orders/hr |
 | --- | ---: | ---: |
-| Neither | 31.9 s | 35.6 s |
-| Early setup | 26.9 s (−16% ± 1%) | 32.2 s (−10% ± 2%) |
-| Early setup + 3 products on the shelf | 23.3 s (−27% ± 1%) | 39.8 s (**+12% ± 6%**) |
-| Early setup + 6 products on the shelf | 21.0 s (−34% ± 1%) | 38.3 s (+7% ± 7%, a tie) |
+| Neither | 32.0 s | 36.8 s |
+| Early setup | 27.2 s (−15% ± 1%) | 32.1 s (−12% ± 4%) |
+| Early setup + 3 products on the shelf | 23.3 s (−27% ± 1%) | 39.8 s (**+8% ± 5%**) |
+| Early setup + 6 products on the shelf | 21.0 s (−34% ± 1%) | 38.5 s (+4% ± 6%, a tie) |
 
 **Use the shelf with 2 robots, not with 4.** With 2 robots the picker has time to spare. With 4 robots and the current station, the picker is the limit: picking each best seller by hand from the shelf takes longer than picking many of them from one pod. (With the old station the shelf helped there too, because the picker was often waiting.) The 2 seconds of setup and 1 second of restocking are assumptions until they are measured, and the model never lets the shelf run out. Results 1 to 6 don't include either change.
 
