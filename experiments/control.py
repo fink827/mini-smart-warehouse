@@ -1,6 +1,6 @@
 """What each change to the station and the controller is worth.
 
-    python3 -m experiments.control                    # about 5 minutes on 8 cores
+    python3 -m experiments.control                    # about 10 minutes on 8 cores
     python3 -m experiments.control --slow             # with the robot timings used until December 2026
     python3 -m experiments.control --seeds 4 --orders 150
 
@@ -27,7 +27,8 @@ CASES = (("first design", FIRST),
          ("+ most valuable trip first", {}),
          ("the last one, 4 pick spots", dict(station="column:4")),
          ("the last one, 2 pick spots", dict(station="column:2")),
-         ("the last one, 3 on the shelf", dict(shelf=3)))
+         ("the last one, 3 on the shelf", dict(shelf=3)),
+         ("the last one, random slotting", dict(slotting="random")))
 
 
 def one(job):

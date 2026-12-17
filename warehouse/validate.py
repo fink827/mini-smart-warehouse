@@ -139,6 +139,12 @@ if __name__ == "__main__":
         for pol in ("random", "abc"):
             for seed in (1, 2, 3):
                 cases.append(("static", robots, pol, seed, run_static(pol, seed, 50, robots, record=True)))
+    for robots in (2, 4):
+        for seed in (1, 2, 3):
+            cases.append(("static, column", robots, "abc", seed,
+                          run_static("abc", seed, 50, robots, record=True, station="column")))
+    cases.append(("stream pool, column", 4, "abc", 1,
+                  run_stream("pool", 360, 1, 4, warmup_s=600, measure_s=3600, record=True, station="column")))
     for rel in ("none", "fixed:3", "window:60", "pool"):
         cases.append(("stream " + rel, 3, "abc", 1,
                       run_stream(rel, 220, 1, 3, warmup_s=600, measure_s=3600, record=True)))
@@ -150,7 +156,7 @@ if __name__ == "__main__":
         flag = (rep["node_conflicts"] + rep["pod_conflicts"] + rep["station_conflicts"]
                 + rep["clearance_conflicts"] + len(rep["problems"]))
         bad += flag > 0
-        print(f"{name:<16} {robots} robots {pol:>6} seed {seed}: {rep['trips']:4d} trips, "
+        print(f"{name:<19} {robots} robots {pol:>6} seed {seed}: {rep['trips']:4d} trips, "
               f"node {rep['node_conflicts']}, pod {rep['pod_conflicts']}, station {rep['station_conflicts']}, "
               f"clearance {rep['clearance_conflicts']}"
               + ("" if not rep["problems"] else "  <-- " + "; ".join(rep["problems"][:3])))
