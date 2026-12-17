@@ -23,6 +23,8 @@ Rules enforced by the booking calendar
     along column 6 must pass through it (no shortcut past a robot that is
     picking), and while a robot is at the pick point nobody may stand half a
     cell away at (6,2) or (6,3): robot bodies are about one cell wide
+  * with `apart` (the live controller's default), two loaded robots never turn at
+    neighbouring crossings at the same time: the corners of two 120 mm pods would hit
 
 Timing uses the same model as sim.py: SECONDS_PER_CELL per cell, half a cell
 to and from the pick point, TURN_SECONDS for each change between horizontal
@@ -163,6 +165,17 @@ def turn_ticks(turn):
     return {0: 0, 90: TURN, 180: UTURN}[abs(turn)]
 
 
+@lru_cache(maxsize=None)
+def beside(node):
+    """What a loaded robot books while it turns at `node`: the space it shares with each of
+    the neighbouring crossings (always on the grid, whatever the station looks like)."""
+    if node == PICK:
+        return ()
+    c, r = node
+    return tuple(("turning", frozenset((node, m))) for m in ((c + 1, r), (c - 1, r), (c, r + 1), (c, r - 1))
+                 if 0 <= m[0] < C.GRID_COLS and 0 <= m[1] < C.GRID_ROWS)
+
+
 def last_heading(heading, steps):
     """Which way a robot faces after driving `steps`, having started at `heading`."""
     for s in steps:
@@ -299,7 +312,7 @@ class Leg:
         self.goals = goal if isinstance(goal, frozenset) else frozenset((goal,))
 
 
-def plan(res, rid, start, t0, legs, horizon=None, heading=None):
+def plan(res, rid, start, t0, legs, horizon=None, heading=None, apart=False):
     """Fastest collision-free plan through every leg, ending parked at the last goal.
 
     Returns a list of steps (kind, node_from, node_to, t_start, t_end, leg_index)
@@ -308,6 +321,7 @@ def plan(res, rid, start, t0, legs, horizon=None, heading=None):
 
     With `heading` (which way the robot faces now) every turn takes time, including
     the first turn of each leg and turning around. Without it, see the top of this file.
+    `apart`: don't turn with a pod next to another robot that does (needs `heading`).
     """
     horizon = horizon or to_ticks(600)
     n_legs = len(legs)
@@ -366,6 +380,8 @@ def plan(res, rid, start, t0, legs, horizon=None, heading=None):
             te = t + turn + c
             if te > t_max:
                 continue
+            if apart and turn and L.loaded and any(busy(k) >> (t - t0) & ((1 << turn) - 1) for k in beside(n)):
+                continue
             if not here & ((1 << (turn + c)) - 1) and not busy(m) >> (t + turn - t0) & ((1 << c) - 1):
                 succ.append(((leg, m, nax, te), ("move", n, m, t, te, leg, turn)))
 
@@ -379,14 +395,20 @@ def plan(res, rid, start, t0, legs, horizon=None, heading=None):
     return None
 
 
-def book_plan(res, rid, steps):
+def book_plan(res, rid, steps, apart=False):
     """Commit a plan's bookings and park the robot at its final node."""
+    loaded = False
     for step in steps:
         kind, a, b, ts, te = step[:5]
+        if kind in ("lift", "lower"):
+            loaded = kind == "lift"
         if kind == "move":
             turn = step[6]
             res.book(rid, a, ts, te)
             res.book(rid, b, ts + turn, te)
+            if apart and loaded and turn:
+                for space in beside(a):
+                    res.book(rid, space, ts, ts + turn)
         else:
             res.book(rid, a, ts, te)
         if kind == "pick":

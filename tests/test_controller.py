@@ -308,6 +308,32 @@ class EndToEnd(LayoutCase):
                 self.assertGreater(r["report"]["node_conflicts"], 0)
         self.assertGreater(r["report"]["clearance_conflicts"], 0)
 
+    def test_two_pods_never_turn_side_by_side(self):
+        from controller.simulate import Executed
+        from warehouse.validate import check
+
+        def side_by_side(**options):
+            r = run(4, 200, 300, 1, self.ROUGH, **options)
+            driven = Executed(r["robots"], r["picker"], "column", r["server"].clock.now(), turns_apart=True)
+            return check(driven, exact_timing=False)["turn_conflicts"]
+        self.assertEqual(side_by_side(), 0)
+        self.assertGreater(side_by_side(turns_apart=False), 0)      # or the line above proves nothing
+
+    def test_planner_waits_for_the_pod_next_door_to_turn(self):
+        def plan(rid, start, apart, loaded=True):
+            c, r = start
+            legs = [F.Leg(start, False, 1, "lift")] if loaded else []
+            return F.plan(res, rid, start, 0, legs + [F.Leg((c, 5), loaded, 1, "stop")], heading=F.EAST, apart=apart)
+
+        def turn(steps):
+            return next((s[3], s[3] + s[6]) for s in steps if s[0] == "move" and s[6])
+        res = F.Reservations()
+        F.book_plan(res, 0, plan(0, (2, 4), True), True)            # a pod turns at (2, 4) ...
+        self.assertEqual(turn(plan(1, (3, 4), False)), turn(plan(0, (2, 4), False)))
+        self.assertGreaterEqual(turn(plan(1, (3, 4), True))[0], 1 + F.TURN)    # ... so the one next to it waits
+        self.assertEqual(turn(plan(1, (3, 4), True, loaded=False))[0], 0)      # without a pod there is room
+        self.assertEqual(turn(plan(1, (4, 4), True))[0], 1)         # and so there is two crossings away
+
     def test_pods_wait_next_to_the_one_being_picked(self):
         """The reason for several pick spots: the next pod is already there. One picker all the same."""
         r = run(4, 200, 420, 1, self.ROUGH)

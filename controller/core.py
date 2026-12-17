@@ -60,7 +60,7 @@ class ShelfPick:
 class Controller:
     def __init__(self, slotting, n_robots, clock, send, on_event=None, station="column",
                  lookahead=3, late_pooling=True, record=False, real_turns=True,
-                 shelf_ready=None, pick_pooling=True, rule="value", aging=20.0, more=None):
+                 shelf_ready=None, pick_pooling=True, rule="value", aging=20.0, more=None, turns_apart=True):
         F.set_station(station)      # fleet.py keeps the layout globally: one controller at a time
         self.slotting, self.n_robots, self.clock, self.send = slotting, n_robots, clock, send
         self.on_event = on_event or (lambda kind, info: None)
@@ -68,7 +68,8 @@ class Controller:
         self.pick_pooling, self.rule, self.aging = pick_pooling, rule, aging
         self.more = more or (lambda act, units: None)   # called when items join a pod that is being picked
         self.res = F.Reservations()
-        self.graph = Graph(lookahead)
+        self.turns_apart = turns_apart and real_turns     # see `apart` in fleet.py
+        self.graph = Graph(lookahead, self.turns_apart)
         self.orders = {}            # order id -> dict
         self.queue = []             # trips waiting for a robot, oldest first
         self.active = {}            # pod -> trip that has it (this is the pod lock)
@@ -212,12 +213,12 @@ class Controller:
             F.Leg(node, False, F.LIFT, "lift"),
             F.Leg(frozenset(F.SPOTS), True, F.pick_ticks(trip.units), "pick"),
             F.Leg(node, True, F.LOWER, "lower")],
-            heading=self.graph.heading[rid] if self.real_turns else None)
+            heading=self.graph.heading[rid] if self.real_turns else None, apart=self.turns_apart)
         if steps is None:
             self.res.park_at(rid, self.here[rid], t0)
             self.plan_failures += 1
             return False
-        F.book_plan(self.res, rid, steps)
+        F.book_plan(self.res, rid, steps, self.turns_apart)
         self.graph.add_plan(rid, steps, trip)
         self.res.prune(min(t0, self.graph.oldest_unfinished()))
         self.idle.remove(rid)
