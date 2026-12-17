@@ -29,7 +29,7 @@ class RealTurns(unittest.TestCase):
         self.assertEqual(F.last_heading(F.NORTH, steps), F.SOUTH)
 
     def test_twin_with_real_turns_is_valid_and_slower(self):
-        plain = run_static(n_robots=3, record=True)
+        plain = run_static(n_robots=3, record=True, real_turns=False)
         real = run_static(n_robots=3, record=True, real_turns=True)
         self.assertGreater(real["makespan_min"], plain["makespan_min"])
         report = check(real["_twin"])

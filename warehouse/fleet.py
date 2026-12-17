@@ -26,9 +26,10 @@ Rules enforced by the booking calendar
 
 Timing uses the same model as sim.py: SECONDS_PER_CELL per cell, half a cell
 to and from the pick point, TURN_SECONDS for each change between horizontal
-and vertical travel. Turns at the start of a leg are free, as in sim.py, and so is
-turning around. Real robots get neither for free: pass plan() the robot's `heading`
-to count every turn. (Off by default, so that the README's experiments reproduce.)
+and vertical travel and UTURN_SECONDS for turning around. Pass plan() the robot's
+`heading` to count every turn, including the first one of each leg, as real robots
+must (the twin and the live controller both do). Without a heading, turns at the
+start of a leg and turning around are free: the original model, kept for comparison.
 """
 import heapq
 from collections import defaultdict

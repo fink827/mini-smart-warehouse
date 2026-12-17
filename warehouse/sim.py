@@ -9,11 +9,13 @@ import statistics
 import simpy
 
 from . import config as C
-from .layout import PODS, PICK, shortest_path, travel_seconds, path_cells
+from .layout import PODS, PICK, shortest_path, path_cells, leg_seconds, DOCK_HEADING
 from .orders import generate_orders, get_slotting
 
 
-def run(policy="abc", seed=1, n_orders=C.N_ORDERS, n_robots=C.N_ROBOTS, batch_size=1):
+def run(policy="abc", seed=1, n_orders=C.N_ORDERS, n_robots=C.N_ROBOTS, batch_size=1, real_turns=True):
+    """real_turns=True charges every turn, including the first one of each leg and turning
+    around at the pod and the station. False is the original model, where those were free."""
     env = simpy.Environment()
     station = simpy.Resource(env, capacity=1)
     tasks = simpy.Store(env)
@@ -39,6 +41,7 @@ def run(policy="abc", seed=1, n_orders=C.N_ORDERS, n_robots=C.N_ROBOTS, batch_si
 
     def robot(rid):
         here = C.DOCKS[rid % len(C.DOCKS)]
+        head = DOCK_HEADING if real_turns else None
         while True:
             task = yield tasks.get()
             start = env.now
@@ -46,18 +49,21 @@ def run(policy="abc", seed=1, n_orders=C.N_ORDERS, n_robots=C.N_ROBOTS, batch_si
             p1 = shortest_path(here, pod_node, loaded=False)
             p2 = shortest_path(pod_node, PICK, loaded=True)
             p3 = shortest_path(PICK, pod_node, loaded=True)
-            yield env.timeout(travel_seconds(p1))
+            t1, head = leg_seconds(p1, head)
+            t2, head = leg_seconds(p2, head)
+            t3, head3 = leg_seconds(p3, head)
+            yield env.timeout(t1)
             yield env.timeout(C.LIFT_SECONDS)
-            yield env.timeout(travel_seconds(p2))
+            yield env.timeout(t2)
             arrive = env.now
             with station.request() as req:
                 yield req
                 wait = env.now - arrive
                 units = sum(u for _, u in task["lines"])
                 yield env.timeout(C.PICK_SECONDS_BASE + C.PICK_SECONDS_PER_UNIT * units)
-            yield env.timeout(travel_seconds(p3))
+            yield env.timeout(t3)
             yield env.timeout(C.LOWER_SECONDS)
-            here = pod_node
+            here, head = pod_node, head3
             log["busy"][rid] += env.now - start - wait
             log["trips"].append({"robot": rid, "cells": path_cells(p1) + path_cells(p2) + path_cells(p3),
                                  "wait": wait, "duration": env.now - start})

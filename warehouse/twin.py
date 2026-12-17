@@ -56,7 +56,7 @@ def parse_release(policy):
 
 class Twin:
     def __init__(self, slotting, n_robots, release="none", order_done="trip",
-                 record=False, dispatch="nearest", station="aisle", real_turns=False):
+                 record=False, dispatch="nearest", station="aisle", real_turns=True):
         F.set_station(station)
         self.station = station
         self.env = simpy.Environment()
@@ -255,7 +255,7 @@ class Twin:
 
 # ===================================================================== runs
 def run_static(policy="abc", seed=1, n_orders=C.N_ORDERS, n_robots=C.N_ROBOTS, batch_size=1,
-               record=False, slotting=None, station="aisle", real_turns=False):
+               record=False, slotting=None, station="aisle", real_turns=True):
     """Experiments 1/2 setup (all orders at t=0), on the traffic-aware twin.
     Returns the same metric names as sim.run()."""
     orders = generate_orders(n_orders, seed)
@@ -314,7 +314,7 @@ def poisson_orders(rate_per_hr, until_s, seed):
 
 def run_stream(release="none", rate_per_hr=150, seed=1, n_robots=C.N_ROBOTS, slotting="abc",
                warmup_s=1800, measure_s=4 * 3600, drain_cap_s=1200, wip_abort=400, record=False,
-               station="aisle", real_turns=False):
+               station="aisle", real_turns=True):
     """Experiment 3: orders arrive over time.
 
     Orders arriving in [warmup, warmup + measure] are the measured sample. Arrivals

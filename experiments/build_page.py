@@ -90,9 +90,10 @@ def station_step(st):
     return (f"<li><b>Leave room for a packing bay.</b> With 2 robots the station on the aisle is better "
             f"(the bay costs {abs(lose['gain_pct']):.1f}% throughput from the longer detour). From {flip} robots on, "
             f"the bay wins without batching (+{win['gain_pct']:.1f}% at {win['robots']} robots) because column 6 stays open; "
-            f"with batches of 5 it wins only from {flip5} robots, and with pooling it was the fastest layout at 4 robots "
-            f"(the only fleet size tested with pooling). Build the station so it can slide one cell east when robot "
-            f"{flip} (no batching) or robot {flip5} (batching or pooling) arrives.</li>")
+            + (f"with batches of 5 it wins only from {flip5} robots. " if flip5 is not None else
+               f"with batches of 5 it never wins at up to {win['robots']} robots. ")
+            + f"Build the station so it can slide one cell east when robot {flip} arrives, and check the pooling "
+              f"results for 4 robots before moving it.</li>")
 
 
 def fleet4_meta():

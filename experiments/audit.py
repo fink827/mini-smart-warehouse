@@ -15,26 +15,32 @@ from collections import defaultdict
 import simpy
 
 from warehouse import config as C
-from warehouse.layout import PODS, PICK, shortest_path, travel_seconds, coords
+from warehouse.layout import PODS, PICK, shortest_path, coords, heading, turn_cost, leg_seconds, DOCK_HEADING
 from warehouse.orders import generate_orders, get_slotting
 from warehouse.sim import run as ideal_run
 
 
-def timed_nodes(path, t0):
-    """[(node, t_arrive, t_depart)] using sim.py's timing (turn time charged at the turning node)."""
+def timed_nodes(path, t0, start_heading=None):
+    """[(node, t_arrive, t_depart)] using sim.py's timing (turn time charged at the turning node).
+    With a start_heading, the first turn and turning around take time too, as in sim.py's real_turns."""
     out, t, dirs = [], t0, []
+    if start_heading is not None:
+        heads = [start_heading] + [heading(a, b) for a, b in zip(path, path[1:])]
     for a, b in zip(path, path[1:]):
         (ax, ay), (bx, by) = coords(a), coords(b)
         dirs.append((round(bx - ax, 3) != 0, round(by - ay, 3) != 0))
     for i, node in enumerate(path):
-        dwell = C.TURN_SECONDS if 0 < i < len(path) - 1 and dirs[i - 1] != dirs[i] else 0.0
+        if start_heading is not None:
+            dwell = turn_cost(heads[i], heads[i + 1]) if i < len(path) - 1 else 0.0
+        else:
+            dwell = C.TURN_SECONDS if 0 < i < len(path) - 1 and dirs[i - 1] != dirs[i] else 0.0
         out.append((node, t, t + dwell))
         if i < len(path) - 1:
             t += dwell + (0.5 if PICK in (node, path[i + 1]) else 1.0) * C.SECONDS_PER_CELL
     return out
 
 
-def replay(policy, seed, n_orders=C.N_ORDERS, n_robots=C.N_ROBOTS, batch_size=1):
+def replay(policy, seed, n_orders=C.N_ORDERS, n_robots=C.N_ROBOTS, batch_size=1, real_turns=True):
     """Re-run sim.py's model, logging where every robot is and which pod it holds."""
     env = simpy.Environment()
     station = simpy.Resource(env, capacity=1)
@@ -64,6 +70,7 @@ def replay(policy, seed, n_orders=C.N_ORDERS, n_robots=C.N_ROBOTS, batch_size=1)
         here = C.DOCKS[rid % len(C.DOCKS)]
         keys[rid].append((0.0, here, None))
         last = 0.0
+        head = DOCK_HEADING if real_turns else None
         while True:
             task = yield tasks.get()
             occ[rid].append((here, last, env.now))
@@ -72,18 +79,22 @@ def replay(policy, seed, n_orders=C.N_ORDERS, n_robots=C.N_ROBOTS, batch_size=1)
             p1 = shortest_path(here, pod_node, loaded=False)
             p2 = shortest_path(pod_node, PICK, loaded=True)
             p3 = shortest_path(PICK, pod_node, loaded=True)
-            for node, ta, td in timed_nodes(p1, env.now):
+            h0 = head
+            t1, h1 = leg_seconds(p1, h0)
+            t2, h2 = leg_seconds(p2, h1)
+            t3, h3 = leg_seconds(p3, h2)
+            for node, ta, td in timed_nodes(p1, env.now, h0):
                 keys[rid] += [(ta, node, None), (td, node, None)]
-            occ[rid] += [(n, a, d) for n, a, d in timed_nodes(p1, env.now)[:-1]]
-            yield env.timeout(travel_seconds(p1))
+            occ[rid] += [(n, a, d) for n, a, d in timed_nodes(p1, env.now, h0)[:-1]]
+            yield env.timeout(t1)
             lift0 = env.now
             yield env.timeout(C.LIFT_SECONDS)
             occ[rid].append((pod_node, lift0, env.now))
             keys[rid].append((env.now, pod_node, pod))
-            for node, ta, td in timed_nodes(p2, env.now):
+            for node, ta, td in timed_nodes(p2, env.now, h1):
                 keys[rid] += [(ta, node, pod), (td, node, pod)]
-            occ[rid] += [(n, a, d) for n, a, d in timed_nodes(p2, env.now)[1:-1]]
-            yield env.timeout(travel_seconds(p2))
+            occ[rid] += [(n, a, d) for n, a, d in timed_nodes(p2, env.now, h1)[1:-1]]
+            yield env.timeout(t2)
             arrive = env.now
             with station.request() as req:
                 yield req
@@ -92,14 +103,14 @@ def replay(policy, seed, n_orders=C.N_ORDERS, n_robots=C.N_ROBOTS, batch_size=1)
                 yield env.timeout(C.PICK_SECONDS_BASE + C.PICK_SECONDS_PER_UNIT * units)
             occ[rid].append((PICK, arrive, env.now))
             keys[rid].append((env.now, PICK, pod))
-            for node, ta, td in timed_nodes(p3, env.now):
+            for node, ta, td in timed_nodes(p3, env.now, h2):
                 keys[rid] += [(ta, node, pod), (td, node, pod)]
-            occ[rid] += [(n, a, d) for n, a, d in timed_nodes(p3, env.now)[1:-1]]
-            yield env.timeout(travel_seconds(p3))
+            occ[rid] += [(n, a, d) for n, a, d in timed_nodes(p3, env.now, h2)[1:-1]]
+            yield env.timeout(t3)
             yield env.timeout(C.LOWER_SECONDS)
             keys[rid].append((env.now, pod_node, None))
             holds[pod].append((rid, lift0, env.now))
-            here, last = pod_node, env.now
+            here, last, head = pod_node, env.now, h3
             for oid in task["orders"]:
                 remaining[oid] -= 1
                 if remaining[oid] == 0:
@@ -171,7 +182,7 @@ def main():
             tot = dict(trips=0, node=0, pod=0, stacked=0)
             for seed in range(1, args.seeds + 1):
                 rep = replay(pol, seed, args.orders, args.robots, batch)
-                ref = ideal_run(pol, seed, args.orders, args.robots, batch)
+                ref = ideal_run(pol, seed, args.orders, args.robots, batch)   # real turns in both
                 assert abs(rep["orders"] / rep["makespan"] * 3600 - ref["throughput_per_hr"]) < 1e-9
                 v = violations(rep)
                 tot["trips"] += sum(len(h) for h in rep["holds"].values())
