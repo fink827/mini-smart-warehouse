@@ -184,18 +184,23 @@ const duration = t => t == null ? "–" : t < 60 ? `${t} s` : `${(t / 60).toFixe
 const badge = id => { const b = el("span", { class: "dot" }, `R${id}`); b.style.background = color(id); return b; };
 
 // ------------------------------------------------------------------ floor
-let layout, robotMarks = [], podMarks = {}, shelfCount;
+let layout, robotMarks = [], podMarks = {}, shelfCount, spotMark;
 const astrayMarks = [];
 function drawFloor() {
-  const { cols, rows, pods, pick, pick_between: [a, b], station, docks } = layout;
+  const { cols, rows, pods, spots, pick_between: [a, b], station, docks } = layout;
+  const pick = [spots[0][0], (spots[0][1] + spots.at(-1)[1]) / 2], half = Math.max(.85, spots.length / 2 - .1);
   const svg = $("board"), right = Math.max(cols - 1, pick[0]) + 1.45;
   svg.setAttribute("viewBox", `-.75 -.7 ${right + .75} ${rows + .4}`);
   const tape = { stroke: "#26282a", "stroke-width": .055, "stroke-linecap": "square" };
   for (let c = 0; c < cols; c++) svg.append(s("line", { x1: c, y1: 0, x2: c, y2: rows - 1, ...tape }));
   for (let r = 0; r < rows; r++) svg.append(s("line", { x1: 0, y1: r, x2: cols - 1, y2: r, ...tape }));
   if (station === "bay") for (const n of [a, b]) svg.append(s("line", { x1: n[0], y1: n[1], x2: pick[0], y2: pick[1], ...tape }));
-  svg.append(s("line", { x1: pick[0] - .16, y1: pick[1], x2: pick[0] + .16, y2: pick[1], ...tape }));
-  svg.append(s("rect", { x: pick[0] + .5, y: pick[1] - .85, width: .6, height: 1.7, rx: .09, fill: "#e7ebf0", stroke: "#b9c1ca", "stroke-width": .02 }));
+  if (spots.length === 1) svg.append(s("line", { x1: pick[0] - .16, y1: pick[1], x2: pick[0] + .16, y2: pick[1], ...tape }));
+  else {
+    spotMark = s("rect", { x: -.43, y: -.43, width: .86, height: .86, rx: .1, fill: "#ffd84d" });
+    spotMark.style.display = "none"; svg.append(spotMark);
+  }
+  svg.append(s("rect", { x: pick[0] + .5, y: pick[1] - half, width: .6, height: half + (layout.shelf ? .85 : half), rx: .09, fill: "#e7ebf0", stroke: "#b9c1ca", "stroke-width": .02 }));
   svg.append(s("text", { transform: `translate(${pick[0] + .8} ${pick[1]}) rotate(90)`, fill: "#3d444c" }, "Packing"));
   if (layout.shelf) {
     const x = pick[0] + .5, y = pick[1] + 1;
@@ -235,6 +240,11 @@ function drawFloor() {
   });
 }
 function moveFloor(d) {
+  if (spotMark) {                       // where the picker should be
+    const at = !d.shelf.pick && d.picks[0]?.spot;
+    spotMark.style.display = at ? "" : "none";
+    if (at) spotMark.setAttribute("transform", `translate(${at})`);
+  }
   if (shelfCount) {
     const n = d.shelf.waiting + (d.shelf.pick ? d.shelf.pick.units : 0);
     shelfCount.style.display = n ? "" : "none"; shelfCount.lastChild.textContent = n;
@@ -283,9 +293,9 @@ function pickPanel({ pick, shelf, next, podWaiting, auto, running }) {
       el("span", {}, el("b", {}, i.sku), el("small", {}, i.orders.length > 1 ? "orders " + i.orders.map(([o, n]) => `${o} (${n})`).join(", ") : `order ${i.orders[0][0]}`)),
       el("span", { class: "take num" }, `× ${i.units}`)));
   }
-  const done = shelf ? { do: "shelf picked", pick: shelf.pick } : { do: "picked", robot: pick.robot, trip: pick.trip };
+  const done = shelf ? { do: "shelf picked", pick: shelf.pick } : { do: "picked", robot: pick.robot, trip: pick.trip, units: pick.units };
   return [el("h2", {}, "Packing station"),
-    el("div", { class: "head" }, el("strong", {}, shelf ? "Shelf" : `Pod ${pick.pod}`), shelf ? null : badge(pick.robot), el("span", { class: "quiet num", id: "pick-time" })),
+    el("div", { class: "head" }, el("strong", {}, shelf ? "Shelf" : `Pod ${pick.pod}`), shelf ? null : badge(pick.robot), shelf || layout.spots.length === 1 ? "" : el("span", { class: "quiet" }, `at row ${pick.spot[1]}`), el("span", { class: "quiet num", id: "pick-time" })),
     ...rows, el("button", { class: "primary", id: "picked", onclick: e => { e.target.disabled = true; command(done).then(ok => { if (!ok) e.target.disabled = false; }); } },
       `Picked ${job.units} ${job.units === 1 ? "item" : "items"}`),
     podWaiting ? el("div", { class: "next quiet" }, `Pod ${podWaiting} is waiting. Finish the shelf items first.`) : after, toggle].filter(x => x);

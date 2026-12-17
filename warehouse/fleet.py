@@ -73,23 +73,21 @@ def pick_ticks(units):
 
 _PAIR = frozenset(C.PICK_BETWEEN)
 
-# Where the packing station's pick point is:
-#   "aisle" (the current design): ON the column-6 tape, halfway between (6,2) and
-#           (6,3). Traffic along column 6 must pass through it, and nobody may stand
+# Where robots stand while the picker takes items from their pod:
+#   "column" (the current design): on any of the six intersections of column 6. The picker
+#           works along that edge of the board, on one pod at a time, so the next pods can
+#           already be standing there.
+#   "column:4", "column:2": the same with only the middle 4 or 2 intersections.
+#   "aisle" (the first design): one pick point ON the column-6 tape, halfway between (6,2)
+#           and (6,3). Traffic along column 6 must pass through it, and nobody may stand
 #           half a cell away while a robot is picking (robot bodies are ~1 cell wide).
-#   "bay":  in a side bay one cell east of column 6, reached from (6,2) or (6,3).
-#           Column 6 stays open while a robot is picking.
-#   "two", "docks2", "docks4": several pick spots for the same one picker, all of them
-#           ordinary intersections. "two" uses (6,2) and (6,3) themselves; the others are
-#           at the end of short side tapes, one cell east of column 6.
+#   "bay":  one pick point in a side bay one cell east of column 6, reached from (6,2) or
+#           (6,3). Column 6 stays open while a robot is picking.
+LAYOUTS = {"column": tuple((6, r) for r in range(6)), "column:4": tuple((6, r) for r in range(1, 5)),
+           "column:2": ((6, 2), (6, 3)), "aisle": (PICK,), "bay": (PICK,)}
 STATION = "aisle"
 SPOTS = (PICK,)         # where a robot can stand to be picked from
 CLEARANCE = {}          # node -> nodes too close for a second robot at the same time
-LAYOUTS = {"aisle": (PICK,), "bay": (PICK,), "two": ((6, 2), (6, 3)),
-           "docks2": ((7, 2), (7, 3)), "docks3": ((7, 1), (7, 2), (7, 3)), "docks4": ((7, 1), (7, 2), (7, 3), (7, 4)),
-           "loop2": ((7, 2), (7, 3)), "loop4": ((7, 1), (7, 2), (7, 3), (7, 4)),
-           "aisle4": ((6, 1), (6, 2), (6, 3), (6, 4)), "aisle3": ((6, 2), (6, 3), (6, 4)), "aisle2": ((6, 1), (6, 4)),
-           "aisle6": tuple((6, r) for r in range(6))}
 PICKER = "picker"       # the person, who is booked like a node: one pod at a time
 
 
@@ -122,24 +120,10 @@ def fleet_neighbors(node):
     """Grid neighbours for planning. In the aisle layout the direct (6,2)-(6,3)
     segment is replaced by the two half-segments through the pick point, because
     that is where the pick point physically is. In the bay layout the column
-    stays intact and the pick point hangs off it. With several pick spots there is no
-    pick point between two rows."""
-    if STATION not in ("aisle", "bay"):
-        if node in SPOTS and node[0] == C.GRID_COLS:        # at the end of a side tape
-            yield (node[0] - 1, node[1]), 1.0
-            if STATION.startswith("loop"):
-                for m in SPOTS:
-                    if abs(m[1] - node[1]) == 1:
-                        yield m, 1.0
-            return
-        for m, w in neighbors(node):
-            if m != PICK:
-                yield m, w
-        side = (node[0] + 1, node[1])
-        if side[0] == C.GRID_COLS and side in SPOTS:
-            yield side, 1.0
-        return
+    stays intact and the pick point hangs off it. The column layouts don't have it."""
     for m, w in neighbors(node):
+        if m == PICK and PICK not in SPOTS:
+            continue
         if STATION == "aisle" and frozenset((node, m)) == _PAIR:
             continue
         yield m, w

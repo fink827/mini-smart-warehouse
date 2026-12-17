@@ -15,6 +15,7 @@ When something goes wrong
 """
 import random
 
+from warehouse.layout import PICK
 from . import protocol as P
 from .adg import RELEASED
 from .core import Controller
@@ -170,7 +171,7 @@ class FleetServer:
         act = self.ctl.graph.todo[rid][0] if self.ctl.graph.todo[rid] else None
         node, heading = (act.a, act.heading) if act else (self.ctl.here[rid], self.ctl.graph.heading[rid])
         pod = act.trip.pod if act and all(a.op != "lift" for a in self.ctl.graph.todo[rid]) else None
-        where = "the pick point" if node == "P" else f"column {node[0]}, row {node[1]}"
+        where = "the pick point" if node == PICK else f"column {node[0]}, row {node[1]}"
         self.faults[rid] = {"why": why, "node": node, "heading": heading, "seq": act.seq if act else None,
                             "fix": f"put it on {where}, facing {COMPASS[heading]}"
                                    + (f", with pod {pod} on it" if pod else "") + ", then resume"}

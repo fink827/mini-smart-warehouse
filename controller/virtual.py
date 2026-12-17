@@ -277,13 +277,16 @@ class VirtualPicker:
         return max(0.0, C.REACH_SECONDS_PER_CELL * cells - free)
 
     def _begin(self, job):
-        self.clock.call_later(self.seconds(job), self._finish, job)
+        self.clock.call_later(self.seconds(job), self._press, job)
 
-    def _finish(self, job):
+    def _press(self, job):
         if job.extra:
             extra, job.extra = job.extra, 0.0
-            self.clock.call_later(extra, self._finish, job)
-            return
+            self.clock.call_later(extra, self._press, job)
+        else:
+            self._finish(job)
+
+    def _finish(self, job):
         now = self.clock.now()
         self.job, self.free_since = None, now
         if job.act:

@@ -20,19 +20,19 @@ PICK_BETWEEN = ((6, 2), (6, 3))
 
 # ---- Robot timing (seconds) — CALIBRATE THESE ----
 # What to expect from the firmware's settings (firmware/robot/src/config.h: 25 cm/s between
-# crossings). Simulated robots need 0.65 s per cell, 1.3 s per turn, 1.8 s to turn around and
-# 0.8 s to lift; these leave room for a real floor.
+# crossings). controller/calibrate.py measured 0.66, 1.29, 2.05, 1.17 and 1.37 seconds on
+# robots with simulated physics; these numbers leave room for a real floor.
 SECONDS_PER_CELL = 0.8     # one grid cell (16 cm)
 TURN_SECONDS = 1.6         # extra time for each 90-degree turn
 UTURN_SECONDS = 2.4        # extra time for turning around (only used when every turn is counted)
-LIFT_SECONDS = 1.2         # servo raises a pod
-LOWER_SECONDS = 1.2        # servo lowers a pod
+LIFT_SECONDS = 1.6         # servo raises a pod, and the robot gets up to speed
+LOWER_SECONDS = 1.6        # the robot brakes, and the servo lowers a pod
 PICK_SECONDS_BASE = 4.0    # picker reaches into the pod
 PICK_SECONDS_PER_UNIT = 2.0
 # Live controller only (the twins ignore these):
 SETUP_SECONDS = 2.0        # part of PICK_SECONDS_BASE the picker can do before the pod arrives
 REFILL_SECONDS_PER_UNIT = 1.0   # restocking the station shelf, per item taken from it
-REACH_SECONDS_PER_CELL = 0.25  # picker moves on to a pick spot one cell further along
+REACH_SECONDS_PER_CELL = 0.25   # moving on to a pick spot one cell further along
 SHELF_BATCH = 3            # most orders picked from the station shelf in one go
 
 # ---- Overhead camera (millimetres) — MEASURE THESE ----

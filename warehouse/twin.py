@@ -196,7 +196,7 @@ class Twin:
             pod_node = PODS[v["pod"]]
             units = sum(u for _, _, u in v["lines"])
             legs = [F.Leg(pod_node, False, F.LIFT, "lift"),
-                    F.Leg(PICK, True, F.pick_ticks(units), "pick"),
+                    F.Leg(frozenset(F.SPOTS), True, F.pick_ticks(units), "pick"),
                     F.Leg(pod_node, True, F.LOWER, "lower")]
             while True:
                 t0 = F.to_ticks(env.now)

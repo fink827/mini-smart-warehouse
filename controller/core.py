@@ -9,8 +9,11 @@ and the controller calls
     on_event(kind, info)   for logs and screens
 
 Dispatching follows twin.py's "pool" policy: one robot per pod, and new order lines
-join a trip to the same pod that is still waiting for a robot. It also pools LATE:
-lines can join a trip that is already driving, until its pick starts.
+join a trip to the same pod that is still waiting for a robot. It goes further in two ways:
+  * Late pooling: lines can also join a trip that is already driving, and (pick_pooling)
+    one that is being picked, until the picker is finished with the pod.
+  * When trips are waiting for a robot, the one that completes the most orders per second
+    of robot time goes first, see _ranked(). rule="fifo" takes the oldest instead.
 
 Items slotted on the station shelf (orders.SHELF) never need a robot. They wait in
 `shelf_queue` until the picker has no pod to pick from and asks for them with start_shelf().
@@ -34,7 +37,6 @@ class Trip:
         self.lines = []             # (order id, sku, units)
         self.robot = None
         self.pick_start = self.pick_end = self.end = None
-        self.stayed = False         # the robot stayed at the station with the pod for the next trip
         self.late_lines = 0         # lines that joined after the robot had set off
 
     @property
@@ -56,18 +58,14 @@ class ShelfPick:
 
 
 class Controller:
-    def __init__(self, slotting, n_robots, clock, send, on_event=None, station="aisle",
+    def __init__(self, slotting, n_robots, clock, send, on_event=None, station="column",
                  lookahead=3, late_pooling=True, record=False, real_turns=True,
-                 shelf_ready=None, pick_pooling=False, rule="fifo", aging=60.0, more=None,
-                 stay=0.0, popular=0.2, ahead=4, spare=0):
+                 shelf_ready=None, pick_pooling=True, rule="value", aging=20.0, more=None):
         F.set_station(station)      # fleet.py keeps the layout globally: one controller at a time
         self.slotting, self.n_robots, self.clock, self.send = slotting, n_robots, clock, send
         self.on_event = on_event or (lambda kind, info: None)
         self.station, self.late_pooling, self.real_turns = station, late_pooling, real_turns
         self.pick_pooling, self.rule, self.aging = pick_pooling, rule, aging
-        self.stay, self.popular, self.ahead, self.spare = stay, popular, ahead, spare
-        self.staying = {}           # robot that keeps a popular pod at the station -> until when
-        self.recent = []            # pods each of the latest orders needed
         self.more = more or (lambda act, units: None)   # called when items join a pod that is being picked
         self.res = F.Reservations()
         self.graph = Graph(lookahead)
@@ -110,7 +108,6 @@ class Controller:
                             "open": len(by_pod), "picked": None}
         self.on_event("order", {"order": oid, "lines": self.orders[oid]["lines"]})
         on_shelf = by_pod.pop(SHELF, [])
-        self.recent = self.recent[-49:] + [set(by_pod)]
         for pod, plines in by_pod.items():
             trip = self._trip_for(pod)
             trip.lines += plines
@@ -150,38 +147,8 @@ class Controller:
             self.available.discard(rid)
 
     # ------------------------------------------------------------ dispatch
-    def _share(self, pod):
-        """How many of the latest orders needed this pod, as a fraction."""
-        return sum(pod in pods for pods in self.recent) / max(10, len(self.recent))
-
-    def _check_staying(self):
-        """Robots that keep their pod at the station: pick from it again, or let it go home."""
-        for rid, until in list(self.staying.items()):
-            act = self.graph.todo[rid][0]
-            old = act.trip
-            again = next((t for t in self.queue if t.pod == old.pod), None)
-            if again and rid in self.available:
-                del self.staying[rid]
-                self.queue.remove(again)
-                old.end, old.stayed = self.clock.now(), True
-                self.trips.append(old)
-                self.active[old.pod], again.robot = again, rid
-                for a in self.graph.todo[rid]:
-                    a.trip = again
-                self.on_event("trip", {"trip": again.id, "robot": rid, "pod": again.pod})
-                self._start_pick(act)
-                self.send(rid, act)
-            elif (self.clock.now() >= until - 1e-6
-                  or len(self.idle & self.available) < self.spare + any(t.pod not in self.active for t in self.queue)
-                  or any(d.rid == rid for r, todo in self.graph.todo.items() if r != rid
-                         for a in todo[:self.ahead] for d in a.deps)):
-                del self.staying[rid]
-                self.graph.complete(rid, act.seq)
-
     def _advance(self):
-        self._check_staying()
         self._dispatch()
-        self._check_staying()
         for rid in sorted(self.available):
             while (act := self.graph.releasable(rid)) is not None:
                 if act.op == "pick":
@@ -211,7 +178,10 @@ class Controller:
                 self.clock.call_later(RETRY_SECONDS, self._retry)
 
     def _ranked(self):
-        """Waiting trips, most urgent first."""
+        """Waiting trips, in the order in which they should get a robot: most orders completed
+        per second of work first. An order that also needs other pods counts half. A trip's
+        value doubles after waiting `aging` seconds, triples after twice that, and so on, so
+        that none waits forever."""
         if self.rule == "fifo" or len(self.queue) < 2:
             return list(self.queue)
         now, free = self.clock.now(), self.idle & self.available
@@ -261,7 +231,7 @@ class Controller:
 
     # ------------------------------------------------------------ progress
     def _start_pick(self, act):
-        """The robot is at the station: from here on the trip's lines are fixed."""
+        """The robot is at the station and the picker gets its pod."""
         trip = act.trip
         trip.pick_start = self.clock.now()
         act.units = trip.units
@@ -270,14 +240,7 @@ class Controller:
 
     def done(self, rid, seq):
         """Robot `rid` finished action `seq` (for a pick: the picker finished)."""
-        act = self.graph.todo[rid][0] if self.graph.todo[rid] else None
-        stay = (self.stay and act and act.op == "pick" and act.seq == seq
-                and self._share(act.trip.pod) >= self.popular)
-        if stay:
-            self.staying[rid] = self.clock.now() + self.stay
-            self.clock.call_later(self.stay, self._advance)
-        else:
-            act = self.graph.complete(rid, seq)
+        act = self.graph.complete(rid, seq)
         trip = act.trip
         self.on_event("action", {"robot": rid, "seq": seq, "op": act.op, "from": act.a, "to": act.b, "turn": act.turn,
                                  "sent": round(act.sent, 3)})

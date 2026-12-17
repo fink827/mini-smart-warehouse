@@ -59,12 +59,13 @@ class StationPicker(VirtualPicker):
             self._begin(self.job)
 
     def _begin(self, job):
+        job.extra = 0.0             # seconds() counts everything that is wanted by now
         if self.auto:
-            self.clock.call_later(self.seconds(job), self._press, job)
+            super()._begin(job)
 
     def _press(self, job):
         if self.auto and self.job is job:
-            self._finish(job)
+            super()._press(job)
 
     def _finish(self, job):
         if job.act:
@@ -72,10 +73,12 @@ class StationPicker(VirtualPicker):
         super()._finish(job)
 
     # The numbers in these two guard against a second click landing on the next job.
-    def picked(self, rid, trip):
+    def picked(self, rid, trip, units):
         act = self.job and self.job.act
         if not act or (act.rid, act.trip.id) != (rid, trip):
             raise ValueError("that isn't what is being picked now")
+        if act.trip.units != units:
+            raise ValueError("another item was just added to this pod: check the list again")
         self._finish(self.job)
 
     def picked_shelf(self, number):
@@ -137,7 +140,7 @@ class Desk:
                 raise ValueError("at most 99 of each item")
             self.ctl.add_order([tuple(x) for x in lines])
         elif do == "picked":
-            self.picker.picked(self._rid(msg), msg.get("trip"))
+            self.picker.picked(self._rid(msg), msg.get("trip"), msg.get("units"))
         elif do == "shelf picked":
             self.picker.picked_shelf(msg.get("pick"))
         elif do == "resume":
@@ -166,14 +169,14 @@ class Desk:
         return {
             "t": round(now, 2), "running": self.running, "rate": self.rate, "virtual": self.virtual,
             "auto": self.picker.auto, "robots": robots, "pods": self._pods(robots),
-            "picks": [self._pick(rid, *w) for rid, w in sorted(self.picker.waiting.items())],
+            "picks": [self._pick(rid, *w) for rid, w in sorted(self.picker.waiting.items(), key=self._turn)],
             "shelf": self._shelf(), "next": self._next(),
             "camera": camera, "orders": self._orders(), "kpi": self._kpi(), "events": list(self.events),
         }
 
     def layout(self):
         """What doesn't change during a run."""
-        return {"cols": C.GRID_COLS, "rows": C.GRID_ROWS, "pods": PODS, "pick": F.pick_xy(),
+        return {"cols": C.GRID_COLS, "rows": C.GRID_ROWS, "pods": PODS, "spots": [F.node_xy(n) for n in F.SPOTS],
                 "pick_between": C.PICK_BETWEEN, "station": self.ctl.station, "max_rate": MAX_RATE,
                 "docks": [self.ctl.here[r] for r in range(self.ctl.n_robots)],
                 "bins": C.SKUS_PER_POD, "shelf": sum(p == SHELF for p in self.ctl.slotting.values()),
@@ -304,8 +307,13 @@ class Desk:
             item["orders"].append([oid, units])
         return sorted(items.values(), key=lambda i: i["bin"])
 
+    def _turn(self, item):
+        """Sorts pods at the station: the one being picked from, then the longest waiting."""
+        rid, (act, since) = item
+        return not (self.picker.job and self.picker.job.act is act), since, rid
+
     def _pick(self, rid, act, start):
-        return {"robot": rid, "trip": act.trip.id, "pod": act.trip.pod, "seconds": round(self.clock.now() - start, 1),
+        return {"robot": rid, "spot": F.node_xy(act.a), "trip": act.trip.id, "pod": act.trip.pod, "seconds": round(self.clock.now() - start, 1),
                 "units": act.trip.units, "items": self._items(act.trip.lines)}
 
     def _shelf(self):
