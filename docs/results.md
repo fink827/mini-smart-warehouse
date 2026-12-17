@@ -98,7 +98,7 @@ Same orders, same timings, 20 paired replications (`python -m experiments.fideli
 
 At 1 robot the two twins agree within 4%, which validates the timing model; the new one is slightly faster because it picks routes that need fewer turns, while the original takes the shortest route by distance. At 2 robots the slotting result holds, at a smaller size. With more robots the original twin badly overstates both throughput and the value of ABC slotting: with one pick point, a 4th robot adds almost nothing, and ABC is even slightly worse than random placement unless orders are batched. (With the current station and controller ABC is clearly best again: see the eighth result.)
 
-**Why:** two bottlenecks the original twin can't see. ABC puts the three best sellers in the single pod closest to packing (B4), which is needed on 42% of trips, and only one robot can hold it. And every pick blocks column 6. With 4 robots on ABC, robots spend 17% of their time yielding in traffic (mostly near packing) and 23% idle because the pod they need is out.
+**Why:** two bottlenecks the original twin can't see. ABC puts the three best sellers in the single pod closest to packing (B4), which is needed on 42% of trips, and only one robot can hold it. And every pick blocks column 6. With 4 robots on ABC, robots spend 17% of their time yielding in traffic (mostly near packing) and 25% idle because the pod they need is out.
 
 ## Fourth result: with more robots, spread the fast movers out (unless you batch)
 
@@ -107,10 +107,10 @@ A new slotting policy, `spread:W`, deals the fast movers round-robin across the 
 | Robots | Best W (point estimate) | Gain at that W (traffic-aware twin) | Original twin's prediction at that W |
 | ---: | ---: | ---: | ---: |
 | 2 | 1 (plain ABC) | — | — |
-| 3 | 3 | +3.0% ± 2.7% | −3.2% |
-| 4 | 6 | **+7.4% ± 2.4%** | −6.3% |
+| 3 | 3 | +5.4% ± 2.6% | −2.9% |
+| 4 | 6 | **+10.1% ± 2.1%** | −4.9% |
 
-The best width is only a point estimate: at 3 robots W = 2 to 6 and at 4 robots W = 3 to 8 are statistically tied, so any modest spread helps. The original twin points the wrong way: it says spreading always hurts, because it can't see the pod bottleneck. With batches of 5, plain ABC is best again at every fleet size, since batching already relieves the hot pod. With orders arriving over time and pooling (below), spreading is also slightly slower than plain ABC (4 robots: +0.07 ± 0.02 min average response at 180 orders/hr). So: pool, and keep ABC.
+The best width is only a point estimate: at 3 robots W = 3 to 6 and at 4 robots W = 3 to 16 give nearly the same. The original twin points the wrong way: it says spreading always hurts, because it can't see the pod bottleneck. With batches of 5, plain ABC is best again at every fleet size, since batching already relieves the hot pod. With orders arriving over time and pooling (below), spreading is also slightly slower than plain ABC (4 robots: +0.07 ± 0.02 min average response at 180 orders/hr). So: pool, and keep ABC.
 
 ## Fifth result: batching with orders arriving over time (Experiment 3)
 
@@ -212,9 +212,9 @@ No run had a collision or a pod shared by two robots.
 
 - **The gain doesn't depend on the faster robots.** With the old timings (`--slow`) the same changes cut the average by 49, 52, 62 and 62%. Those timings start from 86, 162, 116 and 198 s, so faster robots and the new control together cut the average by 64 to 70%.
 - **All six spots are worth having.** With only the middle four, the average is 14 to 20% higher than with all six; with two, 29 to 41% higher.
-- **ABC slotting stays.** /*RANDOM*/
+- **ABC slotting stays.** With the new station and controller, random placement makes the average order 55 to 85% slower in all four cases, also with 4 robots.
 - **It holds up when the assumptions are worse.** In a smaller check, a picker who needs 1 s per cell instead of 0.25 still left the average 43 to 47% lower. With much rougher robots (frequent stalls of up to 2 minutes and dropped messages) it was 55 to 61% lower.
-- **Tried and dropped, no confirmed gain:** extra parking spots beside the station, turning pods around, keeping a popular pod at the station, letting the picker choose which pod to take first, and spreading the best sellers over several pods.
+- **Tried and dropped, no confirmed gain:** extra parking spots beside the station, turning pods around, keeping a popular pod at the station, letting the picker choose which pod to take first, spreading the best sellers over several pods, and standing the pods in long rows instead of four blocks (slightly better with 2 robots, 5 to 8% worse with 4).
 
 The limits: the virtual picker never makes a mistake, robots never run out of battery, and the bins never run empty.
 
