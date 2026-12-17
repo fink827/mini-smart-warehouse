@@ -10,6 +10,7 @@ A reference design for the robot, the pods and the board. Use it as the starting
 | `check.py` | Fit inside the robot, clearances, weight, motors, lift, battery, board, camera |
 | `fit.py` | Drives robots and pods of these shapes with the real firmware and measures every gap |
 | `parts.py` | What to buy, with prices and sources |
+| `prints.py` | Makes the printable test pieces in [prints/](prints) |
 | `drawings.py` | Draws [robot.svg](../docs/robot.svg) and [board.svg](../docs/board.svg) to scale |
 
 If your CAD ends up different, change `design.py` and run these from the project folder. The first takes a second, the second a few minutes:
@@ -88,8 +89,8 @@ Before connecting the Feather, switch on with only the regulator wired and check
 
 ## Steps
 
-1. **Print two test pieces**: the lift plate, and a block with the pod's recess. Put a 400 g weight on the block and stand it on legs on the real board surface. Push it 4 mm off and 5° round, then lift it with the plate. It should slide into place. If it sticks, sand the slopes or make them steeper.
-2. **Print a motor clamp** and check that both motors, their plugs and the wheels fit within 86 mm. The encoder magnets end up close together, which I couldn't check beforehand: run one motor, and make sure that the other shaft stays still and its count doesn't change. If it does, widen the 1 mm gap between the motors; the robot may be up to 90 mm wide if `hardware.fit` still passes.
+1. **Print [lift-plate.stl](prints/lift-plate.stl) and [pod-base.stl](prints/pod-base.stl)** (the pod base lies upside down; no supports). Stand the pod base on its legs, put a 400 g weight on it, and push it 4 mm off and 5° round. Then lift it with the plate from below. It should slide into place. If it sticks, sand the slopes or make them steeper.
+2. **Print [motor-cradle.stl](prints/motor-cradle.stl)**, drop the motors in, put a zip tie round each side, and check that both motors, their plugs and the wheels fit within 86 mm. The encoder magnets end up close together, which I couldn't check beforehand: run one motor, and make sure that the other shaft stays still and its count doesn't change. If it does, widen the 1 mm gap between the motors; the robot may be up to 90 mm wide if `hardware.fit` still passes.
 3. **Build the robot without the lift.** Wire it as above and follow "Before the first upload" and "First power-up" in [firmware/README.md](../firmware/README.md).
 4. **Tape a small practice floor**: 3 × 3 lines, 160 mm apart, running 50 mm past the outer crossings. Use matt black tape, 19 mm (3/4 inch) wide, on a matt white surface.
 5. **Measure the real robot**, update `firmware/robot/src/config.h`, then let it follow lines and turn.
