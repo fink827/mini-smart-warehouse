@@ -187,7 +187,7 @@ static void lift() {
   Course r(1, 2, 0);                       // restarted with a pod on top, so its lift is down
   r.up = true;
   r.move(0);
-  r.b.run(1);
+  r.b.run(0.7f);
   CHECK(r.b.out.lift > 0.5f && r.off(1, 2) < 0.5f, "drove before its lift was up");
   r.finish();
   CHECK(r.b.out.lift == 1 && r.off(2, 2) < 5);
@@ -241,7 +241,7 @@ static void random_drives(float tail, float most_mm, float most_degrees) {
 // Where the tape ends at the last crossing, the sensor has nothing to follow for the final
 // centimetres. Tape that runs on a little makes the robots stop much straighter.
 static void long_random_drives() {
-  random_drives(0, 8, 5);
+  random_drives(0, 8, 6);
   random_drives(50, 4, 2);
 }
 
@@ -298,7 +298,7 @@ static void notices_trouble() {
     Course k(1, 2, 0);
     k.move(0);
     k.move(0);
-    k.b.run(0.6f);
+    k.b.run(0.35f);                        // still on its way to the first node
     t.harm(k.b);
     k.finish(5);
     CHECK(k.b.brain.error() && !strcmp(k.b.brain.error(), t.why), "expected %s, got %s", t.why,

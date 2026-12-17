@@ -19,11 +19,14 @@ DOCKS = [(1, 5), (0, 5)]
 PICK_BETWEEN = ((6, 2), (6, 3))
 
 # ---- Robot timing (seconds) — CALIBRATE THESE ----
-SECONDS_PER_CELL = 1.6     # one grid cell (~16 cm) at ~10 cm/s line following
+# What to expect from the firmware's settings (firmware/robot/src/config.h: 25 cm/s between
+# crossings). Simulated robots need 0.65 s per cell, 1.3 s per turn, 1.8 s to turn around and
+# 0.8 s to lift; these leave room for a real floor.
+SECONDS_PER_CELL = 0.8     # one grid cell (16 cm)
 TURN_SECONDS = 1.2         # extra time for each 90-degree turn
-UTURN_SECONDS = 2.4        # extra time for turning around (only used when every turn is counted)
-LIFT_SECONDS = 2.0         # servo raises a pod
-LOWER_SECONDS = 2.0        # servo lowers a pod
+UTURN_SECONDS = 2.0        # extra time for turning around (only used when every turn is counted)
+LIFT_SECONDS = 1.2         # servo raises a pod
+LOWER_SECONDS = 1.2        # servo lowers a pod
 PICK_SECONDS_BASE = 4.0    # picker reaches into the pod
 PICK_SECONDS_PER_UNIT = 2.0
 # Live controller only (the twins ignore these):
