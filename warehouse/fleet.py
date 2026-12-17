@@ -95,6 +95,7 @@ def set_station(kind):
         for n in C.PICK_BETWEEN:
             CLEARANCE[n] = (PICK,)
     lower_bound.cache_clear()
+    roads.cache_clear()
 
 
 def pick_xy():
@@ -165,6 +166,13 @@ def axis(a, b):
     return "H" if abs(bx - ax) > 1e-9 else "V"
 
 
+@lru_cache(maxsize=None)
+def roads(node):
+    """Everything plan() needs to know about the tape leaving `node`:
+    [(neighbour, ticks to get there, heading, axis)]."""
+    return [(m, edge_ticks(node, m), heading_between(node, m), axis(node, m)) for m, _ in fleet_neighbors(node)]
+
+
 ALL_NODES = [(c, r) for c in range(C.GRID_COLS) for r in range(C.GRID_ROWS)] + [PICK]
 
 
@@ -196,69 +204,57 @@ set_station("aisle")
 
 # ---------------------------------------------------------------- bookings
 class Reservations:
-    """Who occupies which node at which tick."""
+    """Who occupies which node at which tick.
+
+    Every robot has one whole number per node whose binary digits are ticks: bit k is
+    set when it has the node at tick `start + k`. That makes "is it free from here to
+    there?" a single operation, however long the stretch."""
 
     def __init__(self):
-        self.res = defaultdict(dict)   # node -> {tick: robot}
-        self.park = {}                 # node -> (robot, from_tick)  (open-ended booking)
-        self.mine = defaultdict(list)  # robot -> [(node, tick)]
-        self.parked_at = {}            # robot -> node
+        self.start = 0                  # tick of bit 0; earlier bookings are forgotten
+        self.bits = defaultdict(dict)   # node -> {robot: bookings}
+        self.park = {}                  # node -> (robot, from_tick)  (open-ended booking)
+        self.parked_at = {}             # robot -> node
+
+    def taken(self, node, rid, t0):
+        """When others have `node` or a node within clearance of it: bit k is tick t0 + k.
+        Negative (endless ones) if somebody is or will be parked there."""
+        out, skip = 0, t0 - self.start
+        for n in (node,) + tuple(CLEARANCE.get(node, ())):
+            for other, bits in self.bits[n].items():
+                if other != rid:
+                    out |= bits >> skip if skip >= 0 else bits << -skip
+            p = self.park.get(n)
+            if p is not None and p[0] != rid:
+                out |= -1 << max(0, p[1] - t0)
+        return out
 
     def free(self, node, t0, t1, rid):
         """True if `node` (and every node within clearance of it) is free for
         robot `rid` during ticks [t0, t1)."""
-        if not self._free1(node, t0, t1, rid):
-            return False
-        for other in CLEARANCE.get(node, ()):
-            if not self._free1(other, t0, t1, rid):
-                return False
-        return True
-
-    def _free1(self, node, t0, t1, rid):
-        p = self.park.get(node)
-        if p is not None and p[0] != rid and t1 > p[1]:
-            return False
-        r = self.res.get(node)
-        if r:
-            for k in range(t0, t1):
-                o = r.get(k)
-                if o is not None and o != rid:
-                    return False
-        return True
+        return not self.taken(node, rid, t0) & ((1 << (t1 - t0)) - 1)
 
     def free_forever(self, node, t0, rid):
         """True if nobody else has booked `node` (or a node within clearance) at any tick >= t0."""
-        return all(self._free_forever1(n, t0, rid) for n in (node,) + tuple(CLEARANCE.get(node, ())))
-
-    def _free_forever1(self, node, t0, rid):
-        p = self.park.get(node)
-        if p is not None and p[0] != rid:
-            return False
-        r = self.res.get(node)
-        if r:
-            for k, o in r.items():
-                if k >= t0 and o != rid:
-                    return False
-        return True
+        return not self.taken(node, rid, t0)
 
     def release(self, rid):
         """Drop every booking robot `rid` holds (before it re-plans)."""
-        for node, k in self.mine.pop(rid, []):
-            r = self.res.get(node)
-            if r is not None and r.get(k) == rid:
-                del r[k]
+        for robots in self.bits.values():
+            robots.pop(rid, None)
         node = self.parked_at.pop(rid, None)
         if node is not None and self.park.get(node, (None,))[0] == rid:
             del self.park[node]
 
     def book(self, rid, node, t0, t1):
-        r = self.res[node]
-        for k in range(t0, t1):
-            o = r.get(k)
-            if o is not None and o != rid:
-                raise RuntimeError(f"double booking at {node} tick {k}: {o} vs {rid}")
-            r[k] = rid
-            self.mine[rid].append((node, k))
+        t0 = max(t0, self.start)
+        if t1 <= t0:
+            return
+        new = ((1 << (t1 - t0)) - 1) << (t0 - self.start)
+        for other, bits in self.bits[node].items():
+            if other != rid and bits & new:
+                raise RuntimeError(f"double booking at {node} during ticks {t0} to {t1}: {other} vs {rid}")
+        self.bits[node][rid] = self.bits[node].get(rid, 0) | new
 
     def park_at(self, rid, node, t0):
         p = self.park.get(node)
@@ -269,16 +265,16 @@ class Reservations:
 
     def prune(self, before):
         """Forget bookings in the past (keeps the calendar small)."""
-        for rid, items in self.mine.items():
-            keep = []
-            for node, k in items:
-                if k < before:
-                    r = self.res.get(node)
-                    if r is not None and r.get(k) == rid:
-                        del r[k]
+        skip = before - self.start
+        if skip <= 0:
+            return
+        self.start = before
+        for robots in self.bits.values():
+            for rid, bits in list(robots.items()):
+                if bits >> skip:
+                    robots[rid] = bits >> skip
                 else:
-                    keep.append((node, k))
-            self.mine[rid] = keep
+                    del robots[rid]
 
 
 # ---------------------------------------------------------------- planner
@@ -307,24 +303,29 @@ def plan(res, rid, start, t0, legs, horizon=None, heading=None):
         rest[i] = legs[i].dwell + (rest[i + 1] if i + 1 < n_legs else 0)
         if i + 1 < n_legs:
             rest[i] += lower_bound(legs[i + 1].goal, legs[i + 1].loaded).get(legs[i].goal, 1 << 20)
+    bounds = [lower_bound(L.goal, L.loaded) for L in legs]
+    taken = {}                                  # node -> Reservations.taken() from t0 on
 
-    def h(leg, node):
-        return lower_bound(legs[leg].goal, legs[leg].loaded).get(node, 1 << 20) + rest[leg]
+    def busy(node):
+        if node not in taken:
+            taken[node] = res.taken(node, rid, t0)
+        return taken[node]
 
     t_max = t0 + horizon
     start_state = (0, start, heading, t0)       # third: the heading, or just the axis
     seen = {start_state: None}
-    pq = [(t0 + h(0, start), -t0, 0, start_state)]
+    pq = [(t0 + bounds[0].get(start, 1 << 20) + rest[0], -t0, 0, start_state)]
     tie = 0
     while pq:
         _, _, _, state = heapq.heappop(pq)
         leg, n, ax, t = state
         L = legs[leg]
         succ = []
+        here = busy(n) >> (t - t0)              # bit k: somebody else needs this node k ticks from now
 
-        if n == L.goal and res.free(n, t, t + L.dwell, rid):
+        if n == L.goal and not here & ((1 << L.dwell) - 1):
             if leg == n_legs - 1:
-                if res.free_forever(n, t + L.dwell, rid):
+                if not here >> L.dwell:
                     # done: rebuild the plan
                     steps = [(L.name, n, n, t, t + L.dwell, leg)]
                     s = state
@@ -335,23 +336,22 @@ def plan(res, rid, start, t0, legs, horizon=None, heading=None):
             else:
                 succ.append(((leg + 1, n, None if heading is None else ax, t + L.dwell), (L.name, n, n, t, t + L.dwell, leg)))
 
-        if t + 1 <= t_max and res.free(n, t, t + 1, rid):
+        if t + 1 <= t_max and not here & 1:
             succ.append(((leg, n, ax, t + 1), ("wait", n, n, t, t + 1, leg)))
 
-        for m, _ in fleet_neighbors(n):
+        for m, c, way, line in roads(n):
             if L.loaded and m in POD_SPOTS and m != L.goal:
                 continue
             if heading is None:
-                nax = axis(n, m)
+                nax = line
                 turn = TURN if (ax is not None and nax != ax) else 0
             else:
-                nax = heading_between(n, m)
-                turn = turn_ticks(relative_turn(ax, nax))
-            c = edge_ticks(n, m)
+                nax = way
+                turn = 0 if way == ax else UTURN if (way - ax) % 360 == 180 else TURN
             te = t + turn + c
             if te > t_max:
                 continue
-            if res.free(n, t, te, rid) and res.free(m, t + turn, te, rid):
+            if not here & ((1 << (turn + c)) - 1) and not busy(m) >> (t + turn - t0) & ((1 << c) - 1):
                 succ.append(((leg, m, nax, te), ("move", n, m, t, te, leg, turn)))
 
         for ns, step in succ:
@@ -360,7 +360,7 @@ def plan(res, rid, start, t0, legs, horizon=None, heading=None):
             seen[ns] = (state, step)
             tie += 1
             nleg, nn, _, nt = ns
-            heapq.heappush(pq, (nt + h(nleg, nn), -nt, tie, ns))
+            heapq.heappush(pq, (nt + bounds[nleg].get(nn, 1 << 20) + rest[nleg], -nt, tie, ns))
     return None
 
 
