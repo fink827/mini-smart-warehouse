@@ -27,6 +27,7 @@ Large fulfillment centers don't send people walking to shelves. Robots bring the
 | Robot firmware (ESP32) | Written, compiles for the board, tested against simulated physics. Not yet run on a robot |
 | Calibration, and comparing live runs with the twin | Done, tried with virtual robots only |
 | Overhead camera | Done, tested on drawn pictures of the board. Not yet used with a real camera |
+| Design of the robot, pods and board | Dimensions, parts list, wiring and build steps done and checked by simulation ([build guide](hardware/README.md)) |
 | Physical robots, pods and board | Next |
 
 ## What the twin found
@@ -98,15 +99,19 @@ GitHub runs all of them on every pull request.
 
 ## Hardware
 
-One robot, at most 90 mm wide. The parts aren't bought yet.
+One robot is 86 mm wide, weighs about 350 g and costs about $150 plus batteries, small parts and plastic. The parts aren't bought yet.
+
+![Scale drawing of the robot and a pod](docs/robot.svg)
 
 | Part | Choice |
 | --- | --- |
 | Controller | Adafruit ESP32 Feather V2 |
 | Drive | 2 × Pololu 100:1 HP 6 V micro metal gearmotors with encoders, TB6612 driver, 40 × 7 mm wheels, 3/8" ball caster |
 | Line sensor | Pololu QTR-MD-05RC |
-| Lift | MG90D servo, about 10 mm |
+| Lift | MG90D servo, about 12 mm. The plate's sloped sides centre the pod each time |
 | Power | 6 × AA NiMH, Pololu D36V28F5 5 V regulator |
+
+The [build guide](hardware/README.md) has every dimension, the wiring and the steps. The design was tested by driving its real outlines with the real firmware in simulation: in about 3,900 pod trips nothing touched.
 
 ## Where everything is
 
@@ -117,6 +122,7 @@ One robot, at most 90 mm wide. The parts aren't bought yet.
 | `controller/` | The live system: controller, robot protocol, virtual robots, dashboard, calibration, comparison with the twin |
 | `camera/` | Finding the robots in the camera's picture, and the printable markers ([setup](docs/camera.md)) |
 | `firmware/` | The robots' code and its tests ([wiring, first power-up and calibration](firmware/README.md)) |
+| `hardware/` | Dimensions, parts list, checks and drawings of the robot, pods and board ([build guide](hardware/README.md)) |
 | `tests/` | Python tests, including whole shifts with virtual robots |
 | `docs/` | [Detailed results](docs/results.md), [camera setup](docs/camera.md), the interactive results page and the marker sheet |
 
@@ -124,6 +130,7 @@ One robot, at most 90 mm wide. The parts aren't bought yet.
 
 - [x] Digital twin with traffic, and eight experiments
 - [x] Live controller, dashboard, robot firmware, calibration and overhead camera, tested without hardware
+- [x] Design of the robot, pods and board, checked in simulation
 - [ ] Build robot 1 and measure its real timings
 - [ ] Rerun the experiments with those timings
 - [ ] Build the board and pods, mount the camera, add robot 2

@@ -61,6 +61,7 @@ class Robot {
   void fail(const char* why);
   void turn(float dt);
   void align(float dt);
+  void watch();
   void drive(float dt);
   void lift(float dt);
   bool rolls_on() const;
@@ -95,12 +96,14 @@ class Robot {
   // motion
   float v_ = 0, w_ = 0;          // wanted speeds: mm/s, rad/s
   float il_ = 0, ir_ = 0;        // wheel control integrals
-  float stuck_ = 0;
+  float stuck_ = 0, blocked_ = 0;   // seconds that both wheels, or one, have not turned
   float node_s_ = 0;             // where (in s_) the axle was exactly over the last node
   float goal_a_ = 0;
   float end_s_ = 0;              // where the axle will be over the next node
   bool seen_ = false;            // the next node's crossing has been seen
+  bool at_crossing_ = false;     // the sensor is over it
   int crossing_ticks_ = 0;
+  float edge_s_ = 0;             // where the sensor reached it
   float dark_s_ = 0;             // where tape was last seen
   float sum_e_ = 0, last_e_ = 0, last_e_s_ = 0, slope_ = 0;
   float usual_e_ = 0;            // where the line has been over the last centimetre or two

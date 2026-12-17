@@ -47,6 +47,7 @@ class Body {
     for (int i = 0; i < wh::SENSORS; i++) in.line_us[i] = sensor(i);
     out = brain.tick(TICK, in);
     if (jammed) out.left = out.right = 0;
+    if (left_jammed) out.left = 0;
     for (int i = 0; i < int(lroundf(TICK / STEP)); i++) move();
     time += TICK;
   }
@@ -113,7 +114,7 @@ class Body {
  public:
   float x, y, th;                  // the middle of the axle, in mm, and the heading in radians
   float time = 0;
-  bool no_tape = false, jammed = false;
+  bool no_tape = false, jammed = false, left_jammed = false;
   wh::Outputs out;
   std::vector<std::string> sent;
   wh::Robot brain;

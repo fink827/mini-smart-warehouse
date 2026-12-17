@@ -5,8 +5,8 @@
 namespace wh {
 
 struct Config {
-  // ---- Robot geometry: MEASURE (from CAD) ----
-  float wheel_base_mm = 80.0f;       // distance between the middles of the two wheels
+  // ---- Robot geometry: MEASURE (these are from hardware/design.py) ----
+  float wheel_base_mm = 79.0f;       // distance between the middles of the two wheels
   float wheel_diameter_mm = 40.0f;
   float sensor_to_axle_mm = 45.0f;   // line sensor to the wheel axle, along the robot
   float sensor_pitch_mm = 8.0f;      // between neighbouring sensors on the QTR-MD-05RC
