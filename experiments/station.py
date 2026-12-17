@@ -1,9 +1,11 @@
-"""Where should the packing station go: on the aisle, or in a side bay?
+"""Where should robots stand for picking?
 
-The current layout puts the pick point ON the column-6 tape. While a robot is
-picking there, column 6 is blocked, and robots can't wait right next to it.
-The alternative puts it in a bay one cell east of column 6: a slightly longer
-detour for every trip, but column 6 stays open.
+  aisle   the first design: one pick point ON the column-6 tape. While a robot is
+          there, column 6 is blocked, and robots can't wait right next to it.
+  bay     one pick point one cell east of column 6: a slightly longer detour for
+          every trip, but column 6 stays open.
+  column  the current design: on any of the six intersections of column 6. Still
+          one picker, who takes one pod at a time, but the next pods already wait there.
 
 Static setup (Experiments 1-2): throughput, 1-4 robots, 20 seeds.
 For streaming orders with 4 robots, see experiments/fleet4.py.
@@ -16,6 +18,9 @@ from multiprocessing import Pool
 
 from warehouse.twin import run_static
 from experiments.slotting import ci
+
+
+STATIONS = ("aisle", "bay", "column")
 
 
 def static_job(a):
@@ -35,24 +40,24 @@ def main():
 
     if True:
         seeds = range(1, args.seeds + 1)
-        jobs = [(st, k, s, b) for st in ("aisle", "bay") for k in (1, 2, 3, 4) for b in (1, 5) for s in seeds]
+        jobs = [(st, k, s, b) for st in STATIONS for k in (1, 2, 3, 4) for b in (1, 5) for s in seeds]
         with Pool(args.workers) as p:
             rows = p.map(static_job, jobs, chunksize=4)
         with open("results/station_static_raw.csv", "w", newline="") as f:
             w = csv.DictWriter(f, fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)
         get = {(r["station"], r["robots"], r["batch"], r["seed"]): r for r in rows}
         print(f"\nStation layout, static: 50 orders, ABC slotting, {args.seeds} paired replications")
-        print(f"{'robots':>6} {'batch':>5} | {'aisle':>7} {'bay':>7} | {'bay vs aisle':>18}")
+        print(f"{'robots':>6} {'batch':>5} | {'aisle':>7} {'bay':>7} {'column':>7} | {'bay vs aisle':>18} | {'column vs aisle':>18}")
         summary = []
         for b in (1, 5):
             for k in (1, 2, 3, 4):
-                a = [get[("aisle", k, b, s)]["throughput"] for s in seeds]
-                y = [get[("bay", k, b, s)]["throughput"] for s in seeds]
-                d = ci([100 * (yy - aa) / aa for aa, yy in zip(a, y)])
-                sig = "*" if abs(d[0]) > d[1] else " "
-                print(f"{k:>6} {b:>5} | {statistics.mean(a):7.1f} {statistics.mean(y):7.1f} | {d[0]:+7.1f}% ± {d[1]:4.1f}%{sig}")
+                a, y, z = ([get[(st, k, b, s)]["throughput"] for s in seeds] for st in STATIONS)
+                d, e = (ci([100 * (yy - aa) / aa for aa, yy in zip(a, x)]) for x in (y, z))
+                print(f"{k:>6} {b:>5} | " + " ".join(f"{statistics.mean(x):7.1f}" for x in (a, y, z)) + " | "
+                      + " | ".join(f"{m:+7.1f}% ± {h:4.1f}%{'*' if abs(m) > h else ' '}" for m, h in (d, e)))
                 summary.append({"robots": k, "batch": b, "aisle": statistics.mean(a), "bay": statistics.mean(y),
-                                "gain_pct": d[0], "gain_ci": d[1]})
+                                "gain_pct": d[0], "gain_ci": d[1], "column": statistics.mean(z),
+                                "column_gain_pct": e[0], "column_gain_ci": e[1]})
         with open("results/station_static_summary.csv", "w", newline="") as f:
             w = csv.DictWriter(f, fieldnames=list(summary[0])); w.writeheader(); w.writerows(summary)
         print("* = significant at the 5% level")
