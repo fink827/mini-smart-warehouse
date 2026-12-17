@@ -203,19 +203,21 @@ Average response time (order arrival to last item picked), each row adding to th
 
 | | 2 robots, 150/hr | 2 robots, 240/hr | 4 robots, 300/hr | 4 robots, 420/hr |
 | --- | ---: | ---: | ---: | ---: |
-| First design | 55.4 s | 99.6 s | 85.4 s | 154.5 s |
-| + pick anywhere on column 6 | 34.3 s | 58.4 s | 43.9 s | 83.2 s |
-| + add items during a pick | 32.5 s | 51.2 s | 38.1 s | 66.4 s |
-| + most valuable trip first | **31.4 s** | **48.8 s** | **36.2 s** | **64.5 s** |
-| Change | −43% ± 2% | −51% ± 2% | −57% ± 2% | −59% ± 2% |
-| 95% of orders within, before → after | 121 → 75 s | 197 → 117 s | 164 → 83 s | 277 → 149 s |
+| First design | 55.1 s | 98.2 s | 86.7 s | 156.9 s |
+| + pick anywhere on column 6 | 34.9 s | 59.0 s | 46.4 s | 88.9 s |
+| + add items during a pick | 32.9 s | 52.4 s | 38.9 s | 71.7 s |
+| + most valuable trip first | **31.7 s** | **49.4 s** | **39.3 s** | **66.6 s** |
+| Change | −42% ± 2% | −49% ± 2% | −54% ± 2% | −57% ± 3% |
+| 95% of orders within, before → after | 123 → 75 s | 191 → 120 s | 168 → 90 s | 285 → 155 s |
 
 No run had a collision or a pod shared by two robots.
 
-- **The gain doesn't depend on the faster robots.** With the old timings (`--slow`) the same changes cut the average by 49, 52, 62 and 62%. Those timings start from 86, 162, 116 and 198 s, so faster robots and the new control together cut the average by 64 to 70%.
-- **All six spots are worth having.** With only the middle four, the average is 14 to 20% higher than with all six; with two, 29 to 41% higher.
-- **ABC slotting stays.** With the new station and controller, random placement makes the average order 55 to 85% slower in all four cases, also with 4 robots.
-- **It holds up when the assumptions are worse.** In a smaller check, a picker who needs 1 s per cell instead of 0.25 still left the average 43 to 47% lower. With much rougher robots (frequent stalls of up to 2 minutes and dropped messages) it was 55 to 61% lower.
+Every row keeps two loaded robots from turning side by side, because the corners of two 120 mm pods would hit. In 64 other paired runs that rule made the average order about 2% slower.
+
+- **The gain doesn't depend on the faster robots.** With the old timings (`--slow`) the same changes cut the average by 48, 52, 61 and 61%. Those timings start from 86, 162, 117 and 208 s, so faster robots and the new control together cut the average by 63 to 69%.
+- **All six spots are worth having.** With only the middle four, the average is 9 to 20% higher than with all six; with two, 30 to 46% higher.
+- **ABC slotting stays.** With the new station and controller, random placement makes the average order 51 to 81% slower in all four cases, also with 4 robots.
+- **It holds up when the assumptions are worse.** In a smaller check, before the turning rule, a picker who needs 1 s per cell instead of 0.25 still left the average 43 to 47% lower. With much rougher robots (frequent stalls of up to 2 minutes and dropped messages) it was 55 to 61% lower.
 - **Tried and dropped, no confirmed gain:** extra parking spots beside the station, turning pods around, keeping a popular pod at the station, letting the picker choose which pod to take first, spreading the best sellers over several pods, and standing the pods in long rows instead of four blocks (slightly better with 2 robots, 5 to 8% worse with 4).
 
 The limits: the virtual picker never makes a mistake, robots never run out of battery, and the bins never run empty.
