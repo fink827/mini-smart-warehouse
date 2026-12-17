@@ -4,6 +4,8 @@ Robots and pods with the shapes from design.py move over the simulated floor: th
 firmware in robots with uneven wheels and motors and noisy sensors, under the real
 controller. Every 20 ms this measures how close they get to each other and to the pods' legs.
 
+Pods are built by hand, so every leg and edge is up to POD_BUILD_ERROR off.
+
 It also follows where each pod really stands. A pod is put down wherever the robot stopped,
 a few millimetres off, and picked up again by a robot that is a few other millimetres off.
 With a flat lift plate those errors add up. The plate's sloped sides push
@@ -78,9 +80,20 @@ def off_by(pod, robot):
     return max(abs(dx), abs(dy)) + reach - h
 
 
-POD_RADIUS = D.POD_SIDE / 2 * math.sqrt(2)
-LEGS = [(leg, (sum(x for x, _ in leg[0]) / len(leg[0]), sum(y for _, y in leg[0]) / len(leg[0])))
-        for leg in D.leg_shapes()]
+POD_RADIUS = (D.POD_SIDE / 2 + D.POD_BUILD_ERROR) * math.sqrt(2)
+
+
+def built(rng):
+    """A pod as built by hand: its outline, and its legs with the middle of each."""
+    off = lambda: rng.uniform(-D.POD_BUILD_ERROR, D.POD_BUILD_ERROR)        # noqa: E731
+    h = D.POD_SIDE / 2
+    x0, x1, y0, y1 = -h + off(), h + off(), -h + off(), h + off()
+    legs = []
+    for points, radius in D.leg_shapes():
+        dx, dy = off(), off()
+        points = [(x + dx, y + dy) for x, y in points]
+        legs.append(((points, radius), tuple(sum(v) / len(points) for v in zip(*points))))
+    return ([(x1, y1), (x0, y1), (x0, y0), (x1, y0)], 0.0), legs
 
 
 class Floor:
@@ -90,6 +103,7 @@ class Floor:
         self.robots, self.centring, self.rng = robots, centring, rng
         self.pods = {p: (F.node_xy(n)[0] * D.CELL, -F.node_xy(n)[1] * D.CELL, 0.0) for p, n in PODS.items()}
         self.home = dict(self.pods)
+        self.built = {p: built(rng) for p in PODS}
         self.held = {}                          # robot -> (pod, its pose on the robot)
         self.closest = {}                       # what -> (mm, time, pose of the robot)
         self.offsets = []                       # what the plate had to correct
@@ -132,9 +146,10 @@ class Floor:
                     continue
                 if mine:
                     self.note("carried pod to " + ("carried pod" if pod in carried else "standing pod"),
-                              (D.POD_SHAPE, self.pods[mine], POD_RADIUS), (D.POD_SHAPE, where, POD_RADIUS), pose, now)
+                              (self.built[mine][0], self.pods[mine], POD_RADIUS),
+                              (self.built[pod][0], where, POD_RADIUS), pose, now)
                 c, s = math.cos(where[2]), math.sin(where[2])
-                for leg, (lx, ly) in LEGS:
+                for leg, (lx, ly) in self.built[pod][1]:
                     # the leg's own middle, for the quick test; the shape is placed with the pod
                     middle = where[0] + c * lx - s * ly, where[1] + s * lx + c * ly
                     if math.dist(pose[:2], middle) - D.SWEPT_RADIUS - D.POD_LEG < self.closest.get(

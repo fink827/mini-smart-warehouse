@@ -10,7 +10,7 @@
 
 ## The idea
 
-Large fulfillment centers don't send people walking to shelves. Robots bring the shelves to the people. This project rebuilds that system on a 4 × 3 ft board and uses industrial engineering to make it faster.
+Large fulfillment centers don't send people walking to shelves. Robots bring the shelves to the people. This project rebuilds that system on a 127 × 102 cm board and uses industrial engineering to make it faster.
 
 - **Robots** follow black tape on a 7 × 6 grid, drive under one of 16 shelf pods, lift it and carry it to packing.
 - **A fleet controller** on a laptop groups orders into trips, plans collision-free routes and sends them to the robots over Wi-Fi.
@@ -99,30 +99,31 @@ GitHub runs all of them on every pull request.
 
 ## Hardware
 
-One robot is 86 mm wide, weighs about 350 g and costs about $150 plus batteries, small parts and plastic. The parts aren't bought yet.
+One robot is 86 mm wide, weighs about 360 g and costs about $64 plus batteries, small parts and plastic. The parts aren't bought yet.
 
 ![Scale drawing of the robot and a pod](docs/robot.svg)
 
 | Part | Choice |
 | --- | --- |
-| Controller | Adafruit ESP32 Feather V2 |
-| Drive | 2 × Pololu 100:1 HP 6 V micro metal gearmotors with encoders, TB6612 driver, 40 × 7 mm wheels, 3/8" ball caster |
+| Controller | ESP32 DevKitC, 38 pins |
+| Drive | 2 × E-S Motor 100:1 6 V micro gearmotors with encoders, TB6612 driver, 40 × 7 mm wheels, 3/8" ball caster |
 | Line sensor | Pololu QTR-MD-05RC |
-| Lift | MG90D servo, about 12 mm. The plate's sloped sides centre the pod each time |
-| Power | 6 × AA NiMH, Pololu D36V28F5 5 V regulator |
+| Lift | MG90S servo, about 12 mm. The plate's sloped sides centre the pod each time |
+| Power | 6 × AA NiMH, MP1584EN regulator set to 5 V |
+| Pods | 120 mm square, 1/4 inch wood legs, four hardboard shelves, one small printed part |
 
-The [build guide](hardware/README.md) has every dimension, the wiring and the steps. The design was tested by driving its real outlines with the real firmware in simulation: in about 3,900 pod trips nothing touched.
+The [build guide](hardware/README.md) has every dimension, the wiring and the steps. The design was tested by driving its real outlines with the real firmware in simulation: in about 3,900 pod trips nothing touched, even with pods built up to 1.5 mm off.
 
 ## Where everything is
 
 | Path | Purpose |
 | --- | --- |
-| `warehouse/` | Layout, orders, route planner (`fleet.py`), both twins (`sim.py`, `twin.py`) and the validator. All settings are in `config.py` |
+| `warehouse/` | Layout, orders, route planner (`fleet.py`), both twins (`sim.py`, `twin.py`) and the validator. Its settings are in `config.py` |
 | `experiments/` | One script per experiment |
 | `controller/` | The live system: controller, robot protocol, virtual robots, dashboard, calibration, comparison with the twin |
 | `camera/` | Finding the robots in the camera's picture, and the printable markers ([setup](docs/camera.md)) |
 | `firmware/` | The robots' code and its tests ([wiring, first power-up and calibration](firmware/README.md)) |
-| `hardware/` | Dimensions, parts list, checks and drawings of the robot, pods and board ([build guide](hardware/README.md)) |
+| `hardware/` | Every physical number (`config.py`), parts list, checks and drawings of the robot, pods and board ([build guide](hardware/README.md)) |
 | `tests/` | Python tests, including whole shifts with virtual robots |
 | `docs/` | [Detailed results](docs/results.md), [camera setup](docs/camera.md), the interactive results page and the marker sheet |
 

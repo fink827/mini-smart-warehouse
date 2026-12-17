@@ -6,6 +6,7 @@ from concurrent.futures import Future
 import cv2
 import numpy as np
 
+from hardware import config as H
 from warehouse import config as C
 from warehouse.layout import PODS
 from . import markers as M
@@ -72,7 +73,7 @@ class Scene:
         """`tilt`: degrees about the picture's two axes and the line of sight; `off`: cells from the middle."""
         self.size, self.noise = size, noise
         height = (height_mm or C.CAMERA_HEIGHT_MM) / C.CELL_MM
-        f = 0.70 * size[0] * height / 8.8        # wide enough for the whole board
+        f = np.hypot(*size) / 2 / np.tan(np.radians(H.CAMERA_VIEW / 2))
         self.k = np.array([[f, 0, size[0] / 2], [0, f, size[1] / 2], [0, 0, 1.0]])
         self.r = cv2.Rodrigues(np.radians(np.array(tilt, float)))[0]
         self.eye = np.array([(C.GRID_COLS - 1) / 2 + off[0], (C.GRID_ROWS - 1) / 2 + off[1], -height])
@@ -115,7 +116,8 @@ class Scene:
     def _floor(self):
         image = np.full(self.size[::-1], 120, np.uint8)
         c, r, t = C.GRID_COLS - 1, C.GRID_ROWS - 1, 0.06
-        self._fill(image, [(-.8, -.36), (c + .8, -.36), (c + .8, r + .36), (-.8, r + .36)], 0, 245)
+        (x0, y0), (w, h) = ((v / H.CELL for v in pair) for pair in (H.FIRST_CROSSING, H.BOARD))
+        self._fill(image, [(-x0, -y0), (w - x0, -y0), (w - x0, h - y0), (-x0, h - y0)], 0, 245)
         for x in range(c + 1):
             self._fill(image, [(x - t, 0), (x + t, 0), (x + t, r), (x - t, r)], 0, 30)
         for y in range(r + 1):
@@ -127,8 +129,8 @@ class Scene:
     def draw(self, robots, pods):
         """Both {robot or pod: (x, y, heading)}."""
         image = self.floor.copy()
-        for ids, places, mm, side, gray in ((M.ROBOTS, robots, C.ROBOT_MARKER_MM, 0.56, 70),
-                                            (M.POD_IDS, pods, C.POD_MARKER_MM, 0.68, 170)):
+        for ids, places, mm, side, gray in ((M.ROBOTS, robots, C.ROBOT_MARKER_MM, 0.49, 70),
+                                            (M.POD_IDS, pods, C.POD_MARKER_MM, H.POD_SIDE / H.CELL, 170)):
             for i, name in ids.items():
                 if name in places:
                     self._fill(image, self.square(*places[name], side), mm / C.CELL_MM, gray)

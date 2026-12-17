@@ -10,9 +10,9 @@
 <rect x="319.5" y="246.0" width="39.0" height="78.0" rx="3.1" fill="#eef2f5" stroke="#1f2933" stroke-width="1.2"/>
 <rect x="222.0" y="117.3" width="156.0" height="27.3" rx="3.1" fill="#4a5561" stroke="#1f2933" stroke-width="1.2"/>
 <rect x="222.0" y="425.4" width="156.0" height="27.3" rx="3.1" fill="#4a5561" stroke="#1f2933" stroke-width="1.2"/>
-<rect x="420.9" y="183.0" width="88.9" height="204.0" rx="3.1" fill="#dcebdf" stroke="#1f2933" stroke-width="1.2"/>
+<rect x="393.6" y="179.1" width="109.2" height="211.8" rx="3.1" fill="#dcebdf" stroke="#1f2933" stroke-width="1.2"/>
 <rect x="358.5" y="151.2" width="59.3" height="79.2" rx="3.1" fill="#d9e6f2" stroke="#1f2933" stroke-width="1.2"/>
-<rect x="428.7" y="245.4" width="69.4" height="79.2" rx="3.1" fill="#dcebdf" stroke="#1f2933" stroke-width="1.2"/>
+<rect x="428.7" y="242.1" width="66.3" height="85.8" rx="3.1" fill="#dcebdf" stroke="#1f2933" stroke-width="1.2"/>
 <rect x="307.8" y="232.3" width="111.1" height="124.8" rx="3.1" fill="#e6def0" stroke="#1f2933" stroke-width="1.2"/>
 <circle cx="339.0" cy="168.0" r="15.6" fill="#b9c2cb" stroke="#1f2933" stroke-width="1.2" stroke-dasharray=""/>
 <circle cx="339.0" cy="402.0" r="15.6" fill="#b9c2cb" stroke="#1f2933" stroke-width="1.2" stroke-dasharray=""/>
@@ -25,7 +25,7 @@
 <text x="362.4" y="300.6" font-size="12" fill="#1f2933" text-anchor="middle" font-weight="400">servo</text>
 <text x="388.1" y="195.3" font-size="11" fill="#1f2933" text-anchor="middle" font-weight="400">driver</text>
 <text x="463.8" y="277.2" font-size="11" fill="#1f2933" text-anchor="middle" font-weight="400">5 V</text>
-<text x="463.8" y="359.1" font-size="11" fill="#1f2933" text-anchor="middle" font-weight="400">Feather</text>
+<text x="456.0" y="363.0" font-size="11" fill="#1f2933" text-anchor="middle" font-weight="400">ESP32</text>
 <text x="300.0" y="135.0" font-size="11" fill="#fff" text-anchor="middle" font-weight="400">wheel</text>
 <text x="300.0" y="443.0" font-size="11" fill="#fff" text-anchor="middle" font-weight="400">wheel</text>
 <line x1="510.6" y1="285.0" x2="545.7" y2="285.0" stroke="#c8641b" stroke-width="2" stroke-dasharray=""/>
@@ -49,16 +49,20 @@
 <text x="544.9" y="289.0" font-size="12" fill="#1f2933" text-anchor="start" font-weight="400"></text>
 <text x="543.8" y="187.5" font-size="12" fill="#1f2933" text-anchor="start" font-weight="400">79 between wheels</text>
 <text x="300.0" y="525.0" font-size="15" fill="#1f2933" text-anchor="middle" font-weight="600">From the side, below a standing pod</text>
-<polygon points="81.6,900.0 81.6,595.8 518.4,595.8 518.4,900.0 495.0,900.0 495.0,699.1 454.0,699.1 426.8,681.6 173.2,681.6 146.0,699.1 105.0,699.1 105.0,900.0" fill="#f7efe2" stroke="#c8641b" stroke-width="1.3" stroke-dasharray="" fill-opacity="1" stroke-linejoin="round"/>
-<text x="300.0" y="642.6" font-size="12" fill="#c8641b" text-anchor="middle" font-weight="400">pod with three bins</text>
+<polygon points="534.0,900.0 534.0,595.8 509.2,595.8 509.2,900.0" fill="#f7efe2" stroke="#c8641b" stroke-width="1.3" stroke-dasharray="" fill-opacity="1" stroke-linejoin="round"/>
+<polygon points="463.8,699.1 463.8,681.6 426.8,681.6 454.0,699.1" fill="#f3cfa6" stroke="#c8641b" stroke-width="1.1" stroke-dasharray="" fill-opacity="1" stroke-linejoin="round"/>
+<polygon points="66.0,900.0 66.0,595.8 90.8,595.8 90.8,900.0" fill="#f7efe2" stroke="#c8641b" stroke-width="1.3" stroke-dasharray="" fill-opacity="1" stroke-linejoin="round"/>
+<polygon points="136.2,699.1 136.2,681.6 173.2,681.6 146.0,699.1" fill="#f3cfa6" stroke="#c8641b" stroke-width="1.1" stroke-dasharray="" fill-opacity="1" stroke-linejoin="round"/>
+<rect x="66.0" y="669.1" width="468.0" height="12.5" rx="0.0" fill="#e8d2b4" stroke="#c8641b" stroke-width="1.2"/>
+<text x="300.0" y="642.6" font-size="12" fill="#c8641b" text-anchor="middle" font-weight="400">lowest shelf, with the printed guide below it</text>
 <line x1="19.2" y1="900.0" x2="580.8" y2="900.0" stroke="#1f2933" stroke-width="2" stroke-dasharray=""/>
 <rect x="85.5" y="848.9" width="425.1" height="11.7" rx="0.0" fill="#e9edf1" stroke="#1f2933" stroke-width="1.2"/>
 <circle cx="120.6" cy="881.3" r="18.6" fill="#fff" stroke="#1f2933" stroke-width="1.2" stroke-dasharray=""/>
 <rect x="97.0" y="860.6" width="47.2" height="27.7" rx="3.1" fill="#e3e7eb" stroke="#1f2933" stroke-width="1.2"/>
 <rect x="428.1" y="870.8" width="78.0" height="9.8" rx="3.1" fill="#dcebdf" stroke="#1f2933" stroke-width="1.2"/>
 <rect x="87.5" y="735.8" width="187.2" height="113.1" rx="3.1" fill="#f3e2cf" stroke="#1f2933" stroke-width="1.2"/>
-<rect x="420.9" y="809.5" width="88.9" height="28.1" rx="3.1" fill="#dcebdf" stroke="#1f2933" stroke-width="1.2"/>
-<rect x="428.7" y="764.3" width="69.4" height="34.3" rx="3.1" fill="#dcebdf" stroke="#1f2933" stroke-width="1.2"/>
+<rect x="393.6" y="791.2" width="109.2" height="50.3" rx="3.1" fill="#dcebdf" stroke="#1f2933" stroke-width="1.2"/>
+<rect x="428.7" y="767.4" width="66.3" height="15.6" rx="3.1" fill="#dcebdf" stroke="#1f2933" stroke-width="1.2"/>
 <rect x="358.5" y="771.3" width="59.3" height="19.5" rx="3.1" fill="#d9e6f2" stroke="#1f2933" stroke-width="1.2"/>
 <rect x="307.8" y="739.7" width="111.1" height="47.6" rx="3.1" fill="#e6def0" stroke="#1f2933" stroke-width="1.2"/>
 <rect x="323.4" y="730.4" width="31.2" height="118.6" rx="3.1" fill="#b9c2cb" stroke="#1f2933" stroke-width="1.2"/>
@@ -81,28 +85,29 @@
 <text x="300.0" y="924.0" font-size="12" fill="#66727f" text-anchor="middle" font-weight="400">The plate rises 11.6 mm: 2 to the pod, 4.5 to seat, 5 off the floor.</text>
 <text x="300.0" y="941.0" font-size="12" fill="#66727f" text-anchor="middle" font-weight="400">Blue nubs, 0.5 mm above the board, catch uneven loads and sudden stops.</text>
 <text x="880.0" y="40.0" font-size="15" fill="#1f2933" text-anchor="middle" font-weight="600">Pod from below, with a robot turning</text>
-<rect x="689.6" y="94.6" width="380.8" height="380.8" rx="27.2" fill="#f7efe2" stroke="#c8641b" stroke-width="1.2"/>
+<rect x="676.0" y="81.0" width="408.0" height="408.0" rx="0.0" fill="#f7efe2" stroke="#c8641b" stroke-width="1.2"/>
+<rect x="737.2" y="142.2" width="285.6" height="285.6" rx="27.2" fill="#f3cfa6" stroke="#c8641b" stroke-width="1"/>
 <rect x="745.7" y="150.7" width="268.6" height="268.6" rx="20.4" fill="none" stroke="#c8641b" stroke-width="1"/>
 <rect x="769.5" y="174.5" width="221.0" height="221.0" rx="6.8" fill="none" stroke="#c8641b" stroke-width="1"/>
 <line x1="990.5" y1="174.5" x2="1008.2" y2="156.8" stroke="#c8641b" stroke-width="1" stroke-dasharray=""/>
 <line x1="990.5" y1="395.5" x2="1008.2" y2="413.2" stroke="#c8641b" stroke-width="1" stroke-dasharray=""/>
 <line x1="769.5" y1="174.5" x2="751.8" y2="156.8" stroke="#c8641b" stroke-width="1" stroke-dasharray=""/>
 <line x1="769.5" y1="395.5" x2="751.8" y2="413.2" stroke="#c8641b" stroke-width="1" stroke-dasharray=""/>
-<polygon points="1056.8,115.0 1070.4,115.0 1070.4,110.5 1054.5,94.6 1050.0,94.6 1050.0,108.2" fill="#c8641b" stroke="#c8641b" stroke-width="1.2" stroke-dasharray="" fill-opacity="1" stroke-linejoin="round"/>
-<polygon points="1056.8,455.0 1070.4,455.0 1070.4,459.5 1054.5,475.4 1050.0,475.4 1050.0,461.8" fill="#c8641b" stroke="#c8641b" stroke-width="1.2" stroke-dasharray="" fill-opacity="1" stroke-linejoin="round"/>
-<polygon points="703.2,115.0 689.6,115.0 689.6,110.5 705.5,94.6 710.0,94.6 710.0,108.2" fill="#c8641b" stroke="#c8641b" stroke-width="1.2" stroke-dasharray="" fill-opacity="1" stroke-linejoin="round"/>
-<polygon points="703.2,455.0 689.6,455.0 689.6,459.5 705.5,475.4 710.0,475.4 710.0,461.8" fill="#c8641b" stroke="#c8641b" stroke-width="1.2" stroke-dasharray="" fill-opacity="1" stroke-linejoin="round"/>
+<polygon points="1062.4,102.6 1084.0,102.6 1084.0,81.0 1062.4,81.0" fill="#c8641b" stroke="#c8641b" stroke-width="1.2" stroke-dasharray="" fill-opacity="1" stroke-linejoin="round"/>
+<polygon points="1062.4,467.4 1084.0,467.4 1084.0,489.0 1062.4,489.0" fill="#c8641b" stroke="#c8641b" stroke-width="1.2" stroke-dasharray="" fill-opacity="1" stroke-linejoin="round"/>
+<polygon points="697.6,102.6 676.0,102.6 676.0,81.0 697.6,81.0" fill="#c8641b" stroke="#c8641b" stroke-width="1.2" stroke-dasharray="" fill-opacity="1" stroke-linejoin="round"/>
+<polygon points="697.6,467.4 676.0,467.4 676.0,489.0 697.6,489.0" fill="#c8641b" stroke="#c8641b" stroke-width="1.2" stroke-dasharray="" fill-opacity="1" stroke-linejoin="round"/>
 <polygon points="1029.2,145.2 902.3,125.3 772.2,165.1 671.8,243.8 730.5,435.6 857.7,444.7 987.8,404.9 1081.9,317.5" fill="#d9e6f2" stroke="#2f6fab" stroke-width="1.3" stroke-dasharray="" fill-opacity="0.45" stroke-linejoin="round"/>
 <circle cx="880.0" cy="285.0" r="212.2" fill="none" stroke="#2f6fab" stroke-width="1.2" stroke-dasharray="6 4"/>
-<line x1="689.6" y1="94.6" x2="689.6" y2="65.7" stroke="#66727f" stroke-width="0.7" stroke-dasharray=""/>
-<line x1="1070.4" y1="94.6" x2="1070.4" y2="65.7" stroke="#66727f" stroke-width="0.7" stroke-dasharray=""/>
-<line x1="689.6" y1="70.8" x2="1070.4" y2="70.8" stroke="#66727f" stroke-width="0.9" stroke-dasharray="" marker-start="url(#a)" marker-end="url(#a)"/>
-<text x="880.0" y="65.8" font-size="12" fill="#1f2933" text-anchor="middle" font-weight="400">112</text>
-<line x1="710.0" y1="455.0" x2="710.0" y2="507.7" stroke="#66727f" stroke-width="0.7" stroke-dasharray=""/>
-<line x1="1050.0" y1="455.0" x2="1050.0" y2="507.7" stroke="#66727f" stroke-width="0.7" stroke-dasharray=""/>
-<line x1="710.0" y1="502.6" x2="1050.0" y2="502.6" stroke="#66727f" stroke-width="0.9" stroke-dasharray="" marker-start="url(#a)" marker-end="url(#a)"/>
-<text x="880.0" y="517.6" font-size="12" fill="#1f2933" text-anchor="middle" font-weight="400">100 between the legs</text>
-<text x="880.0" y="274.8" font-size="12" fill="#1f2933" text-anchor="middle" font-weight="400">sloped recess, 79 wide below,</text>
+<line x1="676.0" y1="81.0" x2="676.0" y2="55.5" stroke="#66727f" stroke-width="0.7" stroke-dasharray=""/>
+<line x1="1084.0" y1="81.0" x2="1084.0" y2="55.5" stroke="#66727f" stroke-width="0.7" stroke-dasharray=""/>
+<line x1="676.0" y1="60.6" x2="1084.0" y2="60.6" stroke="#66727f" stroke-width="0.9" stroke-dasharray="" marker-start="url(#a)" marker-end="url(#a)"/>
+<text x="880.0" y="55.6" font-size="12" fill="#1f2933" text-anchor="middle" font-weight="400">120</text>
+<line x1="697.6" y1="468.6" x2="697.6" y2="514.5" stroke="#66727f" stroke-width="0.7" stroke-dasharray=""/>
+<line x1="1062.4" y1="468.6" x2="1062.4" y2="514.5" stroke="#66727f" stroke-width="0.7" stroke-dasharray=""/>
+<line x1="697.6" y1="509.4" x2="1062.4" y2="509.4" stroke="#66727f" stroke-width="0.9" stroke-dasharray="" marker-start="url(#a)" marker-end="url(#a)"/>
+<text x="880.0" y="524.4" font-size="12" fill="#1f2933" text-anchor="middle" font-weight="400">107.3 between the legs</text>
+<text x="880.0" y="274.8" font-size="12" fill="#1f2933" text-anchor="middle" font-weight="400">printed guide, opening 79 wide below,</text>
 <text x="880.0" y="301.2" font-size="12" fill="#1f2933" text-anchor="middle" font-weight="400">65 above, 4.5 deep</text>
 <text x="680" y="610" font-size="15" font-weight="600" fill="#1f2933">Sizes that matter most (mm)</text>
 <line x1="680" y1="645" x2="1080" y2="645" stroke="#c9d1d9" stroke-width="0.8"/>
@@ -127,12 +132,12 @@
 <text x="680" y="799" font-size="13" fill="#1f2933">Servo crank / swing</text>
 <text x="1080" y="799" font-size="13" text-anchor="end" font-weight="600" fill="#1f2933">9 / ±40°</text>
 <line x1="680" y1="834" x2="1080" y2="834" stroke="#c9d1d9" stroke-width="0.8"/>
-<text x="680" y="826" font-size="13" fill="#1f2933">Pod, outside / corner radius</text>
-<text x="1080" y="826" font-size="13" text-anchor="end" font-weight="600" fill="#1f2933">112 / 8</text>
+<text x="680" y="826" font-size="13" fill="#1f2933">Pod, outside</text>
+<text x="1080" y="826" font-size="13" text-anchor="end" font-weight="600" fill="#1f2933">120</text>
 <line x1="680" y1="861" x2="1080" y2="861" stroke="#c9d1d9" stroke-width="0.8"/>
-<text x="680" y="853" font-size="13" fill="#1f2933">Pod leg / chamfer facing the robot</text>
-<text x="1080" y="853" font-size="13" text-anchor="end" font-weight="600" fill="#1f2933">6 / 2</text>
+<text x="680" y="853" font-size="13" fill="#1f2933">Pod leg / shelf thickness</text>
+<text x="1080" y="853" font-size="13" text-anchor="end" font-weight="600" fill="#1f2933">6.35 / 3.2</text>
 <line x1="680" y1="888" x2="1080" y2="888" stroke="#c9d1d9" stroke-width="0.8"/>
 <text x="680" y="880" font-size="13" fill="#1f2933">Pod height</text>
-<text x="1080" y="880" font-size="13" text-anchor="end" font-weight="600" fill="#1f2933">150</text>
+<text x="1080" y="880" font-size="13" text-anchor="end" font-weight="600" fill="#1f2933">200</text>
 </svg>
