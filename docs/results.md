@@ -11,7 +11,7 @@ Run the commands from the project folder with the virtual environment active ([h
 | `python -m experiments.audit` | Third result: impossible events in the original twin |
 | `python -m experiments.fidelity` | Third result: both twins, 1 to 4 robots |
 | `python -m experiments.spread` | Fourth result |
-| `python -m experiments.streaming` | Fifth result, 2 robots (about 25 min on 2 cores) |
+| `python -m experiments.streaming` | Fifth result, 2 robots (over an hour on 3 cores) |
 | `python -m experiments.fleet4` | Fifth result, 4 robots |
 | `python -m experiments.station` | Sixth result |
 | `python -m experiments.shelf` | Seventh result (about 5 min) |
@@ -121,22 +121,22 @@ Orders arrive at random (Poisson) over a 4-hour shift; a 30-minute warm-up is dr
 - **Every T s**: release whatever has arrived every T seconds
 - **Pool at the pod**: release immediately; if a trip to the same pod is still waiting for a robot, add the new lines to it
 
-| Policy | Stable up to | 95% of orders within 5 min | Mean response at 80 orders/hr |
+| Policy | Stable up to | 95% of orders within 5 min | Mean response at 120 orders/hr |
 | --- | ---: | ---: | ---: |
-| No batching | 80/hr | up to 80/hr | 0.98 min |
-| Batch of 3 | 120/hr | 80–120/hr | 1.66 min |
-| Batch of 5 | 150/hr | 120/hr only | 2.54 min |
-| Every 30 s | 120/hr | up to 120/hr | 1.06 min |
-| Every 60 s | 150/hr | up to 120/hr | 1.26 min |
-| Every 120 s | 180/hr | up to 150/hr | 1.84 min |
-| **Pool at the pod** | **600/hr+** | **up to 240/hr** | **0.78 min** |
+| No batching | 120/hr | up to 120/hr | 1.16 min |
+| Batch of 3 | 180/hr | 80–150/hr | 1.36 min |
+| Batch of 5 | 210/hr | 80–180/hr | 1.92 min |
+| Every 30 s | 150/hr | up to 150/hr | 1.04 min |
+| Every 60 s | 210/hr | up to 180/hr | 1.23 min |
+| Every 120 s | 240/hr | up to 210/hr | 1.83 min |
+| **Pool at the pod** | **600/hr+** | **up to 360/hr** | **0.72 min** |
 
-Rates tested: 40 to 600 orders/hr. "Stable" means the queue stays bounded in at least 8 of 10 runs; "+" means still stable at the highest rate tested. The mean-response column moved from 120 to 80 orders/hr because, with every turn timed, no batching is no longer stable at 120/hr (6 of 10 runs).
+Rates tested: 40 to 600 orders/hr. "Stable" means the queue stays bounded in at least 8 of 10 runs; "+" means still stable at the highest rate tested.
 
-- **Pooling is never slower than no batching** (paired difference at 80/hr: −0.20 ± 0.08 min; at 40/hr −0.01 ± 0.01, a tie) and holds the 5-minute service level to 3× the order rate.
-- **Fixed batches show the predicted trade-off.** At 40 orders/hr a batch of 5 makes the average order wait 3.95 min instead of 0.58, because it sits waiting for batch-mates. That's why fixed batches miss the 5-minute target at low volume.
-- **Pooling batches automatically:** 1.48 trips per order at 40/hr, falling to 0.44 at 300/hr, as more new lines find a trip already waiting.
-- **It is not free at extreme rates.** Pooling never runs out of robots, because a busier floor just means fuller trips, but at 600/hr a trip serves about 8 orders and the average order waits 9.7 min. The twin also assumes a bin never runs out of stock, so very large trips are optimistic.
+- **Pooling is never slower than no batching** (paired difference at 120/hr: −0.44 ± 0.14 min; at 40/hr −0.01 min) and holds the 5-minute service level to 3× the order rate.
+- **Fixed batches show the predicted trade-off.** At 40 orders/hr a batch of 5 makes the average order wait 3.78 min instead of 0.45, because it sits waiting for batch-mates. That's why fixed batches miss the 5-minute target at low volume.
+- **Pooling batches automatically:** 1.48 trips per order at 40/hr, falling to 0.62 at 300/hr, as more new lines find a trip already waiting.
+- **It is not free at extreme rates.** Pooling never runs out of robots, because a busier floor just means fuller trips, but at 600/hr a trip serves about 6 orders and the average order waits 6.9 min. The twin also assumes a bin never runs out of stock, so very large trips are optimistic.
 
 ### Experiment 3 with 4 robots
 
@@ -176,7 +176,7 @@ Even one robot gains, because it stops at the nearest row instead of driving to 
 Two changes at the packing station, tested with the live controller and virtual robots whose timing varies (`python -m experiments.shelf`):
 
 - **Early setup**: the dashboard shows which pod comes next and what to take from it, so a picker with nothing to do can do 2 of the 4 seconds of fixed work per pod before it arrives.
-- **Station shelf**: the 3 or 6 best sellers sit on a small shelf next to the picker and never need a robot. The picker takes them when no pod is waiting. Each item taken costs 1 extra second for restocking.
+- **Station shelf**: the 3 or 6 best sellers sit on a small shelf next to the picker and never need a robot. The picker takes them when no pod is waiting, or when an order for the shelf is older than the waiting pod's oldest. Each item taken costs 1 extra second for restocking.
 
 Average response time (order arrival to last item picked), 12 paired replications of 600 orders:
 
@@ -184,8 +184,8 @@ Average response time (order arrival to last item picked), 12 paired replication
 | --- | ---: | ---: |
 | Neither | 31.9 s | 35.6 s |
 | Early setup | 26.9 s (−16% ± 1%) | 32.2 s (−10% ± 2%) |
-| Early setup + 3 products on the shelf | 23.3 s (−27% ± 1%) | 44.7 s (**+25% ± 12%**) |
-| Early setup + 6 products on the shelf | 21.0 s (−34% ± 1%) | 42.8 s (**+19% ± 13%**) |
+| Early setup + 3 products on the shelf | 23.3 s (−27% ± 1%) | 39.8 s (**+12% ± 6%**) |
+| Early setup + 6 products on the shelf | 21.0 s (−34% ± 1%) | 38.3 s (+7% ± 7%, a tie) |
 
 **Use the shelf with 2 robots, not with 4.** With 2 robots the picker has time to spare. With 4 robots and the current station, the picker is the limit: picking each best seller by hand from the shelf takes longer than picking many of them from one pod. (With the old station the shelf helped there too, because the picker was often waiting.) The 2 seconds of setup and 1 second of restocking are assumptions until they are measured, and the model never lets the shelf run out. Results 1 to 6 don't include either change.
 

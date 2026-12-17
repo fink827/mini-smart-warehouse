@@ -36,7 +36,7 @@ All of this is simulated, with estimated robot timings until the first robot is 
 | Question | Answer |
 | --- | --- |
 | Where should the best sellers go? | In the pods closest to packing (ABC slotting): **27% more orders per hour** than random placement with 2 robots |
-| How should orders be batched? | By pooling: new items join a trip to the same pod that is still waiting for a robot. 2 robots then finish 95% of orders within 5 minutes at up to **240 orders/hr, instead of 80** |
+| How should orders be batched? | By pooling: new items join a trip to the same pod that is still waiting for a robot. 2 robots then finish 95% of orders within 5 minutes at up to **360 orders/hr, instead of 120** |
 | Can a simple simulation be trusted? | Not with more robots. One that ignores traffic is 8% too optimistic with 2 robots and **67% with 4** |
 | Where should robots stop for picking? | At any of the six crossings along the packing side, not at one fixed point: **32% more orders per hour** with 2 robots, 42% with 4 |
 | What else can the controller do? | Add new orders to a pod while it is being picked, and fetch the most valuable pod first. Together with the new station, the average order is done **43 to 59% sooner** |
