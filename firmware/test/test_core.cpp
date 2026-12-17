@@ -1,4 +1,5 @@
 // Tests for the firmware's brain, run on a computer:  sh firmware/test/run.sh
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -12,12 +13,23 @@ using sim::CELL;
 using sim::Flaws;
 
 static int failures = 0;
+
+// What CHECK prints after the failed condition, if anything. (printf("" ...) would do, but GCC
+// on Linux refuses an empty format.)
+static void detail() {}
+__attribute__((format(printf, 1, 2))) static void detail(const char* format, ...) {
+  va_list args;
+  va_start(args, format);
+  vprintf(format, args);
+  va_end(args);
+}
+
 #define CHECK(ok, ...)                                  \
   do {                                                  \
     if (!(ok)) {                                        \
       failures++;                                       \
       printf("  FAILED %s:%d: %s  ", __FILE__, __LINE__, #ok); \
-      printf("" __VA_ARGS__);                           \
+      detail(__VA_ARGS__);                              \
       printf("\n");                                     \
     }                                                   \
   } while (0)

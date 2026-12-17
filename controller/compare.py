@@ -5,8 +5,8 @@
 
 The same orders arrive at the same moments, and everything takes as long as config.py says now.
 There are two predictions:
-    twin          warehouse/twin.py with pooling and every turn counted: the model that the
-                  README's results come from. It doesn't know the station shelf.
+    twin          warehouse/twin.py with pooling and every turn counted: the model behind
+                  the results in docs/results.md. It doesn't know the station shelf.
     perfect run   the live controller itself, with robots and a picker that keep exactly to
                   config.py. It knows everything the live controller does.
 So `actual` minus `perfect run` is what robots and people did differently from config.py, and
