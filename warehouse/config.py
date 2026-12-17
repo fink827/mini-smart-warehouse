@@ -23,8 +23,8 @@ PICK_BETWEEN = ((6, 2), (6, 3))
 # crossings). Simulated robots need 0.65 s per cell, 1.3 s per turn, 1.8 s to turn around and
 # 0.8 s to lift; these leave room for a real floor.
 SECONDS_PER_CELL = 0.8     # one grid cell (16 cm)
-TURN_SECONDS = 1.2         # extra time for each 90-degree turn
-UTURN_SECONDS = 2.0        # extra time for turning around (only used when every turn is counted)
+TURN_SECONDS = 1.6         # extra time for each 90-degree turn
+UTURN_SECONDS = 2.4        # extra time for turning around (only used when every turn is counted)
 LIFT_SECONDS = 1.2         # servo raises a pod
 LOWER_SECONDS = 1.2        # servo lowers a pod
 PICK_SECONDS_BASE = 4.0    # picker reaches into the pod

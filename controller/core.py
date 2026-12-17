@@ -34,6 +34,7 @@ class Trip:
         self.lines = []             # (order id, sku, units)
         self.robot = None
         self.pick_start = self.pick_end = self.end = None
+        self.stayed = False         # the robot stayed at the station with the pod for the next trip
         self.late_lines = 0         # lines that joined after the robot had set off
 
     @property
@@ -57,14 +58,17 @@ class ShelfPick:
 class Controller:
     def __init__(self, slotting, n_robots, clock, send, on_event=None, station="aisle",
                  lookahead=3, late_pooling=True, record=False, real_turns=True,
-                 shelf_ready=None, pick_pooling=False, turn_around=False, rule="fifo", aging=60.0, more=None):
+                 shelf_ready=None, pick_pooling=False, rule="fifo", aging=60.0, more=None,
+                 stay=0.0, popular=0.2, ahead=4, spare=0):
         F.set_station(station)      # fleet.py keeps the layout globally: one controller at a time
         self.slotting, self.n_robots, self.clock, self.send = slotting, n_robots, clock, send
         self.on_event = on_event or (lambda kind, info: None)
         self.station, self.late_pooling, self.real_turns = station, late_pooling, real_turns
-        self.pick_pooling, self.turn_around, self.rule, self.aging = pick_pooling, turn_around, rule, aging
+        self.pick_pooling, self.rule, self.aging = pick_pooling, rule, aging
+        self.stay, self.popular, self.ahead, self.spare = stay, popular, ahead, spare
+        self.staying = {}           # robot that keeps a popular pod at the station -> until when
+        self.recent = []            # pods each of the latest orders needed
         self.more = more or (lambda act, units: None)   # called when items join a pod that is being picked
-        self.turned = 0
         self.res = F.Reservations()
         self.graph = Graph(lookahead)
         self.orders = {}            # order id -> dict
@@ -106,6 +110,7 @@ class Controller:
                             "open": len(by_pod), "picked": None}
         self.on_event("order", {"order": oid, "lines": self.orders[oid]["lines"]})
         on_shelf = by_pod.pop(SHELF, [])
+        self.recent = self.recent[-49:] + [set(by_pod)]
         for pod, plines in by_pod.items():
             trip = self._trip_for(pod)
             trip.lines += plines
@@ -116,8 +121,6 @@ class Controller:
                 act.units = trip.units
                 self.on_event("pick_more", {"trip": trip.id, "robot": trip.robot, "pod": pod, "lines": list(plines)})
                 self.more(act, sum(u for _, _, u in plines))
-            elif trip.robot is None and self.turn_around and pod in self.active:
-                self._turn_around(trip)
         if on_shelf:
             self.shelf_queue += on_shelf
             self.shelf_ready()
@@ -147,8 +150,38 @@ class Controller:
             self.available.discard(rid)
 
     # ------------------------------------------------------------ dispatch
+    def _share(self, pod):
+        """How many of the latest orders needed this pod, as a fraction."""
+        return sum(pod in pods for pods in self.recent) / max(10, len(self.recent))
+
+    def _check_staying(self):
+        """Robots that keep their pod at the station: pick from it again, or let it go home."""
+        for rid, until in list(self.staying.items()):
+            act = self.graph.todo[rid][0]
+            old = act.trip
+            again = next((t for t in self.queue if t.pod == old.pod), None)
+            if again and rid in self.available:
+                del self.staying[rid]
+                self.queue.remove(again)
+                old.end, old.stayed = self.clock.now(), True
+                self.trips.append(old)
+                self.active[old.pod], again.robot = again, rid
+                for a in self.graph.todo[rid]:
+                    a.trip = again
+                self.on_event("trip", {"trip": again.id, "robot": rid, "pod": again.pod})
+                self._start_pick(act)
+                self.send(rid, act)
+            elif (self.clock.now() >= until - 1e-6
+                  or len(self.idle & self.available) < self.spare + any(t.pod not in self.active for t in self.queue)
+                  or any(d.rid == rid for r, todo in self.graph.todo.items() if r != rid
+                         for a in todo[:self.ahead] for d in a.deps)):
+                del self.staying[rid]
+                self.graph.complete(rid, act.seq)
+
     def _advance(self):
+        self._check_staying()
         self._dispatch()
+        self._check_staying()
         for rid in sorted(self.available):
             while (act := self.graph.releasable(rid)) is not None:
                 if act.op == "pick":
@@ -195,44 +228,6 @@ class Controller:
             return worth * (1 + (now - trip.created) / self.aging) / ticks
         return sorted(self.queue, key=lambda t: (-score(t), t.id))
 
-    def _turn_around(self, trip):
-        """`trip` is for a pod that is on its way home: bring it straight back, if it still can."""
-        old = self.active[trip.pod]
-        rid = old.robot
-        act, node, heading, up = self.graph.tail(rid)
-        if act is None or not up or rid not in self.available:
-            return False
-        t0 = max(math.ceil(self.clock.now() / F.TICK - 1e-9), self.graph.frontier, act.te)
-        rest = [a for a in self.graph.todo[rid] if a.seq > act.seq]
-        saved = {n: b[rid] for n, b in self.res.bits.items() if rid in b}
-        self.res.release(rid)
-        home = PODS[trip.pod]
-        steps = None
-        if self.res.free(node, act.te, t0 + 1, rid):
-            steps = F.plan(self.res, rid, node, t0, [
-                F.Leg(frozenset(F.SPOTS), True, F.pick_ticks(trip.units), "pick"),
-                F.Leg(home, True, F.LOWER, "lower")], heading=heading if self.real_turns else None)
-        for n, bits in saved.items():       # what it was already told to do stays booked
-            keep = bits & ((1 << max(0, act.te - self.res.start)) - 1)
-            if steps is None:
-                keep = bits
-            if keep:
-                self.res.bits[n][rid] = keep
-        if steps is None:
-            self.res.park_at(rid, home, rest[-1].te)
-            return False
-        self.res.book(rid, node, act.te, t0)
-        F.book_plan(self.res, rid, steps)
-        self.graph.cut(rid)
-        self.graph.add_plan(rid, steps, trip, up=True)
-        old.end = self.clock.now()
-        self.trips.append(old)
-        self.queue.remove(trip)
-        self.active[trip.pod], trip.robot = trip, rid
-        self.turned += 1
-        self.on_event("trip", {"trip": trip.id, "robot": rid, "pod": trip.pod})
-        return True
-
     def _retry(self):
         self._retrying = False
         self._advance()
@@ -275,7 +270,14 @@ class Controller:
 
     def done(self, rid, seq):
         """Robot `rid` finished action `seq` (for a pick: the picker finished)."""
-        act = self.graph.complete(rid, seq)
+        act = self.graph.todo[rid][0] if self.graph.todo[rid] else None
+        stay = (self.stay and act and act.op == "pick" and act.seq == seq
+                and self._share(act.trip.pod) >= self.popular)
+        if stay:
+            self.staying[rid] = self.clock.now() + self.stay
+            self.clock.call_later(self.stay, self._advance)
+        else:
+            act = self.graph.complete(rid, seq)
         trip = act.trip
         self.on_event("action", {"robot": rid, "seq": seq, "op": act.op, "from": act.a, "to": act.b, "turn": act.turn,
                                  "sent": round(act.sent, 3)})

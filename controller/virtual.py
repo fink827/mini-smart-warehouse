@@ -4,6 +4,7 @@ A virtual robot knows only what a real one would: turn, follow the line, lift. I
 out where it ends up from its own turns, and that log (not the controller's opinion) is
 what warehouse/validate.py gets to judge. They can be slow, get stuck, and lose Wi-Fi.
 """
+import math
 import random
 from collections import namedtuple
 
@@ -229,7 +230,7 @@ class VirtualPicker:
         self.clock, self.noise, self.early_setup = clock, noise, early_setup
         self.rng = random.Random(f"picker/{seed}")
         self.server = None
-        self.at = None              # the pick spot used last
+        self.at = None              # (x, y) of the pick spot used last
         self.docked = []            # pick actions of pods that are waiting
         self.job = None
         self.free_since = clock.now()
@@ -261,15 +262,19 @@ class VirtualPicker:
         if self.docked:
             ready = min(C.SETUP_SECONDS, C.PICK_SECONDS_BASE, now - self.free_since) if self.early_setup else 0.0
             act = self.docked.pop(0)
-            (_, y0), (_, y1) = F.node_xy(self.at or act.a), F.node_xy(act.a)
-            reach = max(0.0, C.REACH_SECONDS_PER_CELL * abs(y1 - y0) - (now - self.free_since if self.early_setup else 0))
-            self.at = act.a
-            self.job = Job(now, act=act, prepared=ready - reach)
+            self.job = Job(now, act=act, prepared=ready - self._reach(act, now))
         elif self.server.ctl.shelf_queue:
             self.job = Job(now, shelf=self.server.ctl.start_shelf())
         else:
             return
         self._begin(self.job)
+
+    def _reach(self, act, now):
+        """Seconds to get to this pod from the one before, if they stand at different spots."""
+        spot = F.node_xy(act.a)
+        cells, self.at = math.dist(self.at or spot, spot), spot
+        free = now - self.free_since if self.early_setup else 0.0
+        return max(0.0, C.REACH_SECONDS_PER_CELL * cells - free)
 
     def _begin(self, job):
         self.clock.call_later(self.seconds(job), self._finish, job)

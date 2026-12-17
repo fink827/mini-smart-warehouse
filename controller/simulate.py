@@ -57,7 +57,7 @@ def results(server, robots, picker):
     resp = sorted(o["picked"] - o["arrive"] for o in ctl.orders.values())
     report = check(Executed(robots, picker, ctl.station, server.clock.now()), exact_timing=False)
     return {
-        "orders": len(resp), "trips": len(ctl.trips), "hours": server.clock.now() / 3600,
+        "orders": len(resp), "trips": sum(not t.stayed for t in ctl.trips), "hours": server.clock.now() / 3600,
         "resp_mean_min": statistics.mean(resp) / 60,
         "resp_p95_min": resp[int(0.95 * (len(resp) - 1))] / 60,
         "shelf_picks": len(ctl.shelf_picks),
