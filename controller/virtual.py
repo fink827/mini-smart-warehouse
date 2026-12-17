@@ -268,7 +268,7 @@ class VirtualPicker:
         self.job, self.free_since = None, now
         if job.act:
             self.last = {"seconds": now - job.start, "prepared": job.prepared}
-            self.log.append(Did(job.act.rid, "pick", PICK, PICK, job.start, now, None))
+            self.log.append(Did(job.act.rid, "pick", job.act.a, job.act.a, job.start, now, None))
             self.server.picked(job.act.rid)
         else:
             self.log.append(Did(None, "shelf", None, None, job.start, now, None))

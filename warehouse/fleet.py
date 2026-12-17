@@ -79,16 +79,25 @@ _PAIR = frozenset(C.PICK_BETWEEN)
 #           half a cell away while a robot is picking (robot bodies are ~1 cell wide).
 #   "bay":  in a side bay one cell east of column 6, reached from (6,2) or (6,3).
 #           Column 6 stays open while a robot is picking.
+#   "two", "docks2", "docks4": several pick spots for the same one picker, all of them
+#           ordinary intersections. "two" uses (6,2) and (6,3) themselves; the others are
+#           at the end of short side tapes, one cell east of column 6.
 STATION = "aisle"
+SPOTS = (PICK,)         # where a robot can stand to be picked from
 CLEARANCE = {}          # node -> nodes too close for a second robot at the same time
+LAYOUTS = {"aisle": (PICK,), "bay": (PICK,), "two": ((6, 2), (6, 3)),
+           "docks2": ((7, 2), (7, 3)), "docks3": ((7, 1), (7, 2), (7, 3)), "docks4": ((7, 1), (7, 2), (7, 3), (7, 4)),
+           "loop2": ((7, 2), (7, 3)), "loop4": ((7, 1), (7, 2), (7, 3), (7, 4)),
+           "aisle4": ((6, 1), (6, 2), (6, 3), (6, 4))}
+PICKER = "picker"       # the person, who is booked like a node: one pod at a time
 
 
 def set_station(kind):
-    """Switch the pick-point layout ('aisle' or 'bay') for all planning that follows."""
-    global STATION
-    if kind not in ("aisle", "bay"):
+    """Switch the pick-point layout (see LAYOUTS) for all planning that follows."""
+    global STATION, SPOTS
+    if kind not in LAYOUTS:
         raise ValueError(f"unknown station layout {kind!r}")
-    STATION = kind
+    STATION, SPOTS = kind, LAYOUTS[kind]
     CLEARANCE.clear()
     if kind == "aisle":
         CLEARANCE[PICK] = tuple(C.PICK_BETWEEN)
@@ -112,7 +121,23 @@ def fleet_neighbors(node):
     """Grid neighbours for planning. In the aisle layout the direct (6,2)-(6,3)
     segment is replaced by the two half-segments through the pick point, because
     that is where the pick point physically is. In the bay layout the column
-    stays intact and the pick point hangs off it."""
+    stays intact and the pick point hangs off it. With several pick spots there is no
+    pick point between two rows."""
+    if STATION not in ("aisle", "bay"):
+        if node in SPOTS and node[0] == C.GRID_COLS:        # at the end of a side tape
+            yield (node[0] - 1, node[1]), 1.0
+            if STATION.startswith("loop"):
+                for m in SPOTS:
+                    if abs(m[1] - node[1]) == 1:
+                        yield m, 1.0
+            return
+        for m, w in neighbors(node):
+            if m != PICK:
+                yield m, w
+        side = (node[0] + 1, node[1])
+        if side[0] == C.GRID_COLS and side in SPOTS:
+            yield side, 1.0
+        return
     for m, w in neighbors(node):
         if STATION == "aisle" and frozenset((node, m)) == _PAIR:
             continue
@@ -180,15 +205,16 @@ ALL_NODES = [(c, r) for c in range(C.GRID_COLS) for r in range(C.GRID_ROWS)] + [
 def lower_bound(goal, loaded):
     """Ticks from every node to `goal`, ignoring turns and other robots
     (an admissible heuristic for the search). Loaded robots may not pass
-    through pod spots other than the goal."""
-    dist = {goal: 0}
-    pq = [(0, 0, goal)]
-    seq = 0
+    through pod spots other than the goal. `goal` can be a frozenset: the nearest one."""
+    goals = goal if isinstance(goal, frozenset) else (goal,)
+    dist = dict.fromkeys(goals, 0)
+    pq = [(0, i, g) for i, g in enumerate(goals)]
+    seq = len(pq)
     while pq:
         d, _, n = heapq.heappop(pq)
         if d > dist[n]:
             continue
-        if loaded and n in POD_SPOTS and n != goal:
+        if loaded and n in POD_SPOTS and n not in goals:
             continue  # a loaded robot may start here, but not pass through
         for m, _ in fleet_neighbors(n):
             nd = d + edge_ticks(n, m)
@@ -279,11 +305,13 @@ class Reservations:
 
 # ---------------------------------------------------------------- planner
 class Leg:
-    """Drive to `goal` (loaded or empty), then stay there `dwell` ticks."""
-    __slots__ = ("goal", "loaded", "dwell", "name")
+    """Drive to `goal` (loaded or empty), then stay there `dwell` ticks. The goal of a pick
+    can be a frozenset of nodes: whichever gets the trip done soonest."""
+    __slots__ = ("goal", "goals", "loaded", "dwell", "name")
 
     def __init__(self, goal, loaded, dwell, name):
         self.goal, self.loaded, self.dwell, self.name = goal, loaded, dwell, name
+        self.goals = goal if isinstance(goal, frozenset) else frozenset((goal,))
 
 
 def plan(res, rid, start, t0, legs, horizon=None, heading=None):
@@ -302,7 +330,8 @@ def plan(res, rid, start, t0, legs, horizon=None, heading=None):
     for i in range(n_legs - 1, -1, -1):
         rest[i] = legs[i].dwell + (rest[i + 1] if i + 1 < n_legs else 0)
         if i + 1 < n_legs:
-            rest[i] += lower_bound(legs[i + 1].goal, legs[i + 1].loaded).get(legs[i].goal, 1 << 20)
+            onward = lower_bound(legs[i + 1].goal, legs[i + 1].loaded)
+            rest[i] += min(onward.get(g, 1 << 20) for g in legs[i].goals)
     bounds = [lower_bound(L.goal, L.loaded) for L in legs]
     taken = {}                                  # node -> Reservations.taken() from t0 on
 
@@ -323,7 +352,8 @@ def plan(res, rid, start, t0, legs, horizon=None, heading=None):
         succ = []
         here = busy(n) >> (t - t0)              # bit k: somebody else needs this node k ticks from now
 
-        if n == L.goal and not here & ((1 << L.dwell) - 1):
+        if n in L.goals and not here & ((1 << L.dwell) - 1) and not (
+                L.name == "pick" and busy(PICKER) >> (t - t0) & ((1 << L.dwell) - 1)):
             if leg == n_legs - 1:
                 if not here >> L.dwell:
                     # done: rebuild the plan
@@ -340,7 +370,7 @@ def plan(res, rid, start, t0, legs, horizon=None, heading=None):
             succ.append(((leg, n, ax, t + 1), ("wait", n, n, t, t + 1, leg)))
 
         for m, c, way, line in roads(n):
-            if L.loaded and m in POD_SPOTS and m != L.goal:
+            if L.loaded and m in POD_SPOTS and m not in L.goals:
                 continue
             if heading is None:
                 nax = line
@@ -374,6 +404,8 @@ def book_plan(res, rid, steps):
             res.book(rid, b, ts + turn, te)
         else:
             res.book(rid, a, ts, te)
+        if kind == "pick":
+            res.book(rid, PICKER, ts, te)
     last = steps[-1]
     res.park_at(rid, last[2], last[4])
 

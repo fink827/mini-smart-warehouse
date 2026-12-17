@@ -62,7 +62,7 @@ def _check(tw, exact_timing):
                         problems.append(f"r{rid}: bad lift {s}")
                     loaded, t_lift = True, ts
                 elif kind == "pick":
-                    if a != PICK or not loaded:
+                    if a not in F.SPOTS or not loaded:
                         problems.append(f"r{rid}: pick away from station / without pod")
                     station.append((ts, te, rid))
                 elif kind == "lower":

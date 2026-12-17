@@ -18,7 +18,7 @@ Items slotted on the station shelf (orders.SHELF) never need a robot. They wait 
 import math
 
 from warehouse import config as C, fleet as F
-from warehouse.layout import PODS, PICK
+from warehouse.layout import PODS
 from warehouse.orders import SHELF
 from warehouse.twin import docks
 from .adg import Graph
@@ -178,7 +178,7 @@ class Controller:
         self.res.release(rid)
         steps = F.plan(self.res, rid, self.here[rid], t0, [
             F.Leg(node, False, F.LIFT, "lift"),
-            F.Leg(PICK, True, F.pick_ticks(trip.units), "pick"),
+            F.Leg(frozenset(F.SPOTS), True, F.pick_ticks(trip.units), "pick"),
             F.Leg(node, True, F.LOWER, "lower")],
             heading=self.graph.heading[rid] if self.real_turns else None)
         if steps is None:
