@@ -15,6 +15,9 @@ void* robot_new(int id, float col, float row, float heading, float flaw, unsigne
   f.right_motor = off(0.15f);
   return new sim::Body(wh::Config(), f, id, col, row, heading, seed);
 }
+// How far the tape runs past the outermost crossings, in mm.
+void floor_tail(float mm) { sim::tail = mm; }
+
 void robot_free(void* r) { delete static_cast<sim::Body*>(r); }
 void robot_run(void* r, float seconds) { static_cast<sim::Body*>(r)->run(seconds); }
 void robot_connected(void* r) { static_cast<sim::Body*>(r)->brain.connected(); }

@@ -26,7 +26,7 @@ arduino-cli compile -b esp32:esp32:adafruit_feather_esp32_v2 firmware/robot
 ## Before the first upload
 
 1. Copy `robot/secrets.example.h` to `robot/secrets.h` and fill in your Wi-Fi, the Mac's address and the robot's number. Git ignores that file.
-2. Put your CAD dimensions into `robot/src/config.h`: `wheel_base_mm`, `wheel_diameter_mm`, `sensor_to_axle_mm` and `tape_mm`.
+2. Put your robot's dimensions into `robot/src/config.h` (it has those of the [reference design](../hardware/README.md)): `wheel_base_mm`, `wheel_diameter_mm`, `sensor_to_axle_mm` and `tape_mm`.
 
 ## First power-up
 
@@ -40,9 +40,9 @@ Then start it normally and give it one move. If a wheel runs backwards, swap its
 
 ## Floor
 
-Run every tape line about 50 mm past the outermost crossings. The line sensor sits ahead of the wheels, so at the edge of the grid it otherwise has nothing to follow for the last few centimetres. In simulation this cuts the stopping error from 6.0 to 3.7 mm at most, and 99% of stops are within 0.8 degrees instead of 5.1.
+Run every tape line about 50 mm past the outermost crossings. The line sensor sits ahead of the wheels, so at the edge of the grid it otherwise has nothing to follow for the last few centimetres. In simulation this cuts the stopping error from 5.3 to 2.8 mm at most, and 99% of stops are within 0.8 degrees instead of 4.9.
 
-Robots can stop for picking at all six crossings of column 6, the column on the packing side. No extra tape or mark is needed there. Two robots may turn around next to each other with pods on top, so keep pods at most 110 mm square: the corners of two turning 113 mm pods would just touch.
+Robots can stop for picking at all six crossings of column 6, the column on the packing side. No extra tape or mark is needed there. Two robots may turn around next to each other with pods on top, so keep pods at most 112 mm square with 8 mm round corners. In simulation the closest two carried pods came was 6 mm.
 
 ## Speed
 

@@ -288,6 +288,34 @@ static void stops_and_carries_on_anywhere() {
   }
 }
 
+// It keeps rolling for a moment after losing the Mac, perhaps over the edge of a crossing.
+static void stops_right_at_a_crossing() {
+  float worst = 0;
+  for (int i = 0; i < 100; i++) {
+    Course k(2, 3, 0);
+    k.move(0);
+    k.b.run(0.2f + i * 0.01f);
+    k.b.brain.disconnected();
+    k.b.run(1);
+    k.b.brain.connected();
+    k.b.brain.received("{\"t\":\"welcome\",\"session\":7}");
+    k.b.brain.received("{\"t\":\"go\"}");
+    k.finish();
+    CHECK(!k.b.brain.error(), "stopped after %.2f s: %s", 0.2 + i * 0.01, k.b.brain.error());
+    worst = fmaxf(worst, k.off(3, 3));
+  }
+  CHECK(worst < 4, "%.1f mm off after stopping near a crossing", (double)worst);
+}
+
+static void notices_one_blocked_wheel() {
+  Course k(2, 3, 0);
+  k.b.left_jammed = true;
+  k.move(90);
+  k.b.run(1.6f);
+  CHECK(k.b.brain.error() && std::string(k.b.brain.error()) == "wheels are stuck", "%s",
+        k.b.brain.error() ? k.b.brain.error() : "no error");
+}
+
 static void notices_trouble() {
   struct { const char* why; std::function<void(Body&)> harm; } cases[] = {
       {"lost the line", [](Body& b) { b.no_tape = true; }},
@@ -365,7 +393,9 @@ int main() {
       {"lift", lift},
       {"stops when the Mac is silent", stops_when_the_mac_is_silent},
       {"stops and carries on anywhere", stops_and_carries_on_anywhere},
+      {"stops right at a crossing", stops_right_at_a_crossing},
       {"notices trouble", notices_trouble},
+      {"notices one blocked wheel", notices_one_blocked_wheel},
       {"long random drives", long_random_drives},
   };
   for (auto& t : tests) {

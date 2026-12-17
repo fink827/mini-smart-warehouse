@@ -23,8 +23,8 @@ constexpr int PIN_LINE[5] = {5, 19, 21, 7, 8};
 
 // Lift servo. MEASURE the two pulse lengths; the MG90D accepts roughly 1000 to 2000.
 constexpr int PIN_SERVO = 22;
-constexpr int SERVO_DOWN_US = 1100;
-constexpr int SERVO_UP_US = 1700;
+constexpr int SERVO_DOWN_US = 1050;
+constexpr int SERVO_UP_US = 1950;
 
 // Battery, through two resistors: 200k from battery plus to the pin, 100k from the pin to ground.
 constexpr int PIN_BATTERY = 32;

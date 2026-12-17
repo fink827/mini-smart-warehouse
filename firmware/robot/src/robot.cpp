@@ -98,12 +98,12 @@ void Robot::received(const char* line) {
 void Robot::begin() {
   const Message& m = q_[0];
   time_ = 0;
-  stuck_ = 0;
+  stuck_ = blocked_ = 0;
   if (m.op != Message::MOVE || lift_ != (m.up ? 1.0f : 0.0f)) {
     phase_ = LIFT;                         // a move gets here only after a restart
     return;
   }
-  seen_ = false;
+  seen_ = at_crossing_ = false;
   crossing_ticks_ = 0;
   if (m.turn != 0) {
     phase_ = TURN;
@@ -156,6 +156,7 @@ Outputs Robot::tick(float dt, const Inputs& in) {
   quiet_s_ += dt;
   if (quiet_s_ >= c_.failsafe_s) going_ = false;
 
+  if (phase_ == DRIVE) watch();            // also when told to stop: it rolls on a little
   if (going_ && phase_ == IDLE && n_ > 0) begin();
   if (going_ && phase_ != IDLE) {
     time_ += dt;
@@ -214,18 +215,30 @@ bool Robot::rolls_on() const {
   return n_ > 1 && q_[1].op == Message::MOVE && q_[1].turn == 0;
 }
 
-void Robot::drive(float dt) {
-  const float length = q_[0].dist * c_.cell_mm;
+// Looks out for the next node's crossing.
+void Robot::watch() {
   const float ahead = s_ - node_s_ + c_.sensor_to_axle_mm;   // of the sensor, from the last node
-
-  // Steering
   // At the edge of the floor the crossing line only leaves to one side. With the robot
   // a bit off-centre that looks like a line far to the side, except that it comes suddenly.
-  const bool at_crossing = fabsf(ahead - length) < c_.node_window_mm &&
-                           (line_.crossing || (line_.side && fabsf(usual_e_) < 5));
-  const bool leaving = fabsf(ahead) < c_.tape_mm;            // still over the last crossing
+  at_crossing_ = fabsf(ahead - q_[0].dist * c_.cell_mm) < c_.node_window_mm &&
+                 (line_.crossing || (line_.side && fabsf(usual_e_) < 5));
   if (line_.visible) dark_s_ = s_;
-  if (line_.visible && !at_crossing && !leaving && !(seen_ && line_.crossing)) {
+  if (seen_) return;
+  if (!at_crossing_) crossing_ticks_ = 0;
+  else if (++crossing_ticks_ == 1) edge_s_ = s_;
+  else {
+    seen_ = true;
+    end_s_ = edge_s_ + c_.tape_mm / 2 + c_.sensor_to_axle_mm;
+  }
+}
+
+void Robot::drive(float dt) {
+  const float length = q_[0].dist * c_.cell_mm;
+  const float ahead = s_ - node_s_ + c_.sensor_to_axle_mm;
+
+  // Steering
+  const bool leaving = fabsf(ahead) < c_.tape_mm;            // still over the last crossing
+  if (line_.visible && !at_crossing_ && !leaving && !(seen_ && line_.crossing)) {
     const float e = line_.offset_mm, ds = s_ - last_e_s_;
     if (ds > 0.5f) {
       slope_ += (clamp((e - last_e_) / ds, -1, 1) - slope_) * 0.3f;
@@ -240,20 +253,13 @@ void Robot::drive(float dt) {
     last_e_s_ = s_;
   }
 
-  // Where is the node?
-  if (!seen_) {
-    crossing_ticks_ = at_crossing ? crossing_ticks_ + 1 : 0;
-    if (crossing_ticks_ >= 2) {
-      seen_ = true;
-      // The sensor has just reached the near edge of the crossing tape.
-      end_s_ = s_ + c_.tape_mm / 2 + c_.sensor_to_axle_mm;
-    } else if (ahead > length + c_.node_window_mm) {
-      fail("missed a crossing");
-      return;
-    } else if (s_ - dark_s_ > c_.lost_line_mm) {
-      fail("lost the line");
-      return;
-    }
+  if (!seen_ && ahead > length + c_.node_window_mm) {
+    fail("missed a crossing");
+    return;
+  }
+  if (!seen_ && s_ - dark_s_ > c_.lost_line_mm) {
+    fail("lost the line");
+    return;
   }
   const float left = (seen_ ? end_s_ : node_s_ + length) - s_;
 
@@ -285,7 +291,7 @@ void Robot::lift(float dt) {
 void Robot::wheels(float dt, Outputs& out) {
   if (v_ == 0 && w_ == 0) {
     il_ = ir_ = 0;
-    stuck_ = 0;
+    stuck_ = blocked_ = 0;
     return;                                // motors off; TB6612 brakes when both inputs are high
   }
   const float want_l = v_ - w_ * c_.wheel_base_mm / 2, want_r = v_ + w_ * c_.wheel_base_mm / 2;
@@ -296,7 +302,10 @@ void Robot::wheels(float dt, Outputs& out) {
   out.right = clamp(want_r / c_.top_speed_mm_s + c_.wheel_kp * er + ir_, -c_.max_power, c_.max_power);
 
   stuck_ = fabsf(vl_) + fabsf(vr_) < 4 ? stuck_ + dt : 0;
-  if (stuck_ > c_.stuck_s) {
+  // One wheel alone
+  const bool left = fabsf(want_l) > 20 && fabsf(vl_) < 2, right = fabsf(want_r) > 20 && fabsf(vr_) < 2;
+  blocked_ = left || right ? blocked_ + dt : 0;
+  if (stuck_ > c_.stuck_s || blocked_ > c_.stuck_s) {
     fail("wheels are stuck");
     out.left = out.right = 0;
   }
