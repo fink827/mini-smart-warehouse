@@ -40,7 +40,7 @@ All of this is simulated, with estimated robot timings until the first robot is 
 | How should orders be batched? | By pooling: new items join a trip to the same pod that is still waiting for a robot. 2 robots then finish 95% of orders within 5 minutes at up to **360 orders/hr, instead of 120** |
 | Can a simple simulation be trusted? | Not with more robots. One that ignores traffic is 8% too optimistic with 2 robots and **67% with 4** |
 | Where should robots stop for picking? | At any of the six crossings along the packing side, not at one fixed point: **32% more orders per hour** with 2 robots, 42% with 4 |
-| What else can the controller do? | Add new orders to a pod while it is being picked, and fetch the most valuable pod first. Together with the new station, the average order is done **43 to 59% sooner** |
+| What else can the controller do? | Add new orders to a pod while it is being picked, and fetch the most valuable pod first. Together with the new station, the average order is done **42 to 57% sooner** |
 | What should the picker do while waiting? | Get ready for the next pod, and with 2 robots keep the 3 best sellers on a shelf at the station: 27% faster. With 4 robots that shelf slows things down |
 
 The [detailed results](docs/results.md) have confidence intervals, methods, limits and the command behind each number. For charts and a side-by-side replay, download [docs/twin-lab.html](docs/twin-lab.html) and open it in a browser.
@@ -49,7 +49,7 @@ The [detailed results](docs/results.md) have confidence intervals, methods, limi
 
 ![Orders and the overhead camera feed the fleet controller on the laptop. It exchanges messages with the robots over Wi-Fi, runs the dashboard for the picker, and keeps a log that the digital twin replays](docs/how-it-works.svg)
 
-- **Planning.** The controller plans each route through space and time with a reservation table, so two robots never book the same spot at the same moment.
+- **Planning.** The controller plans each route through space and time with a reservation table, so two robots never book the same spot at the same moment, and two carried pods never turn side by side.
 - **Driving.** Real robots are never exactly on time. Before a robot enters a spot, it waits until the robot planned ahead of it has really left (an [action dependency graph](https://doi.org/10.1109/LRA.2019.2894217)). One slow robot delays others but can't cause a crash.
 - **Robots.** Each ESP32 handles its own line following, turning and lifting. It stops by itself when it loses the laptop.
 - **Checking.** A separate validator looks for collisions and shared pods in simulated shifts with uneven, stalling robots. It checks the routes they really drove, not just the planned ones.

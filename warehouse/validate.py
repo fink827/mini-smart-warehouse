@@ -32,9 +32,11 @@ def _check(tw, exact_timing):
     occ = defaultdict(list)          # node -> [(t0, t1, robot)]
     holds = defaultdict(list)        # pod -> [(t0, t1, robot)]
     station = []
+    turns = defaultdict(list)        # space between two crossings -> [(t0, t1, robot)], loaded robots only
     pos = {}
     for rid, trips in tw.plans.items():
         prev_end = None
+        heading = F.DOCK_HEADING
         for trip in trips:
             steps = trip["steps"]
             pod_node = PODS[trip["pod"]]
@@ -55,6 +57,11 @@ def _check(tw, exact_timing):
                     turn = s[6]
                     if exact_timing and te - ts - turn != F.edge_ticks(a, b):
                         problems.append(f"r{rid}: wrong travel time {a}->{b}")
+                    old, heading = heading, F.heading_between(a, b)
+                    if loaded and heading != old:
+                        # real robots don't report when they finished turning, only when they arrived
+                        for space in F.beside(a):
+                            turns[space].append((ts, ts + turn if exact_timing else te, rid))
                     if loaded and b in POD_SPOTS and b != pod_node:
                         problems.append(f"r{rid}: carried a pod through pod spot {b}")
                 elif kind == "lift":
@@ -125,10 +132,12 @@ def _check(tw, exact_timing):
                     if n_clear <= 3:
                         problems.append(f"clearance: robot {ra} at pick point and robot {rb} at {near} "
                                         f"({max(a0, b0) * F.TICK:.1f}s)")
+    n_turn = (sum(overlaps(v, "turning side by side with pods") for v in turns.values())
+              if getattr(tw, "turns_apart", False) else 0)
     n_pod = sum(overlaps(v, f"pod {k}") for k, v in holds.items())
     n_station = overlaps(station, "packing station")
     return {"node_conflicts": n_node, "pod_conflicts": n_pod, "station_conflicts": n_station,
-            "clearance_conflicts": n_clear,
+            "clearance_conflicts": n_clear, "turn_conflicts": n_turn,
             "trips": sum(len(t) for t in tw.plans.values()), "problems": problems}
 
 

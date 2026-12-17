@@ -30,8 +30,8 @@ class Executed:
     actions as steps in (fractional) ticks, with a wait wherever a robot stood still.
     Built from their own logs only. A move counts as occupying both its nodes throughout."""
 
-    def __init__(self, robots, picker, station, end_s):
-        self.n_robots, self.station = len(robots), station
+    def __init__(self, robots, picker, station, end_s, turns_apart=False):
+        self.n_robots, self.station, self.turns_apart = len(robots), station, turns_apart
         self.env = type("Env", (), {"now": end_s})
         self.plans = {}
         pod_at = {node: pod for pod, node in PODS.items()}
@@ -55,7 +55,8 @@ def results(server, robots, picker):
     """Metrics of a finished run, plus the checker's verdict on what was really driven."""
     ctl = server.ctl
     resp = sorted(o["picked"] - o["arrive"] for o in ctl.orders.values())
-    report = check(Executed(robots, picker, ctl.station, server.clock.now()), exact_timing=False)
+    report = check(Executed(robots, picker, ctl.station, server.clock.now(), ctl.turns_apart),
+                   exact_timing=False)
     return {
         "orders": len(resp), "trips": len(ctl.trips), "hours": server.clock.now() / 3600,
         "resp_mean_min": statistics.mean(resp) / 60,
@@ -63,7 +64,8 @@ def results(server, robots, picker):
         "shelf_picks": len(ctl.shelf_picks),
         "late_lines": sum(t.late_lines for t in ctl.trips),
         "plan_failures": ctl.plan_failures,
-        "collisions": report["node_conflicts"] + report["clearance_conflicts"] + report["station_conflicts"],
+        "collisions": report["node_conflicts"] + report["clearance_conflicts"] + report["station_conflicts"]
+        + report["turn_conflicts"],
         "shared_pods": report["pod_conflicts"], "problems": report["problems"], "report": report,
         "server": server, "controller": ctl, "robots": robots, "picker": picker,
     }

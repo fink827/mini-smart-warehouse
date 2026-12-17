@@ -13,6 +13,8 @@ This module keeps that order and throws the timing away (Hoenig et al. 2019,
   * If two robots visit the same node (or two nodes too close together, see
     fleet.CLEARANCE), the action that ENTERS the later visit depends on the
     action that LEAVES the earlier one being complete.
+  * With `apart`, the same goes for two loaded robots that turn at neighbouring
+    crossings: the later one starts when the earlier one has turned and driven on.
 
 Why it can't deadlock: every dependency points from an action to one that ends
 strictly later in plan time, so there are no cycles and the earliest unfinished
@@ -60,10 +62,12 @@ class Visit:
 
 
 class Graph:
-    def __init__(self, lookahead=3):
+    def __init__(self, lookahead=3, apart=False):
         if lookahead < 1:
             raise ValueError("lookahead must be at least 1")
         self.lookahead = lookahead      # most actions a robot may hold at once
+        self.apart = apart
+        self.turning = defaultdict(list)    # fleet.beside() -> [(start, end, unfinished action)]
         self.frontier = 0               # latest planned end among released actions
         self.todo = {}                  # robot -> unfinished actions, in order
         self.heading = {}               # robot -> heading once `todo` is finished
@@ -100,6 +104,8 @@ class Graph:
                 visit.leave, visit.leave_action = te, act
                 visit = Visit(rid, b, ts + s[6], act)   # s[6]: ticks spent turning before it leaves a
                 new.append(visit)
+                if self.apart and up and s[6]:
+                    self._link_turn(act, ts + s[6])
         self.last[rid] = visit
         for v in new:
             self._link(v)
@@ -113,16 +119,32 @@ class Graph:
                 if w.rid == v.rid:
                     continue
                 if w.leave <= v.enter:
-                    first, then = w.leave_action, v.enter_action
+                    self._order(w.leave_action, v.enter_action)
                 elif v.leave <= w.enter:
-                    first, then = v.leave_action, w.enter_action
+                    self._order(v.leave_action, w.enter_action)
                 else:
                     raise RuntimeError(f"plans overlap: robot {v.rid} at {v.node} and robot {w.rid} at {w.node}")
-                if then.state != PLANNED or then.te <= first.te:
-                    raise RuntimeError(f"dependency points backwards: {first} -> {then}")
-                if then not in first.blocks:
-                    first.blocks.append(then)
-                    then.deps.add(first)
+
+    def _link_turn(self, act, end):
+        for space in F.beside(act.a):
+            for start, stop, other in self.turning[space]:
+                if other.rid == act.rid:
+                    continue
+                if stop <= act.ts:
+                    self._order(other, act)
+                elif end <= start:
+                    self._order(act, other)
+                else:
+                    raise RuntimeError(f"robots {act.rid} and {other.rid} would turn next to each other")
+            self.turning[space].append((act.ts, end, act))
+
+    @staticmethod
+    def _order(first, then):
+        if then.state != PLANNED or then.te <= first.te:
+            raise RuntimeError(f"dependency points backwards: {first} -> {then}")
+        if then not in first.blocks:
+            first.blocks.append(then)
+            then.deps.add(first)
 
     # ------------------------------------------------------------ execution
     def releasable(self, rid):
@@ -152,6 +174,9 @@ class Graph:
             other.deps.discard(act)
         if act.op == "move":            # it has left node a for good
             self.visits[act.a] = [v for v in self.visits[act.a] if v.leave_action is not act]
+            if self.apart and act.up:
+                for space in F.beside(act.a):
+                    self.turning[space] = [x for x in self.turning[space] if x[2] is not act]
         return act
 
     def oldest_unfinished(self):
