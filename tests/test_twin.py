@@ -1,5 +1,6 @@
 """Tests for the traffic-aware twin.   Run:  python -m unittest discover tests"""
 import unittest
+from unittest import mock
 
 from warehouse import config as C, fleet as F
 from warehouse.layout import PODS, PICK, shortest_path, travel_seconds
@@ -72,13 +73,17 @@ class PickPoint(unittest.TestCase):
             g["fleet_neighbors"] = neighbors       # old, buggy planner graph
             F.CLEARANCE.clear()
             F.lower_bound.cache_clear()
-            tw = run_static("abc", 1, 50, 4, record=True)["_twin"]
+            F.roads.cache_clear()
+            with mock.patch.object(F, "set_station"):       # it would put CLEARANCE back
+                tw = run_static("abc", 1, 50, 4, record=True)["_twin"]
         finally:
             g["fleet_neighbors"] = saved_n
             F.CLEARANCE.update(saved_c)
             F.lower_bound.cache_clear()
+            F.roads.cache_clear()
         rep = check(tw)
-        self.assertGreater(rep["clearance_conflicts"] + sum("illegal move" in p for p in rep["problems"]), 0)
+        self.assertGreater(rep["clearance_conflicts"], 0)
+        self.assertGreater(sum("illegal move" in p for p in rep["problems"]), 0)
 
 
 class Twin(unittest.TestCase):
@@ -87,9 +92,9 @@ class Twin(unittest.TestCase):
             for seed in (1, 2):
                 a = ideal_run(pol, seed, 50, 1)["throughput_per_hr"]
                 b = run_static(pol, seed, 50, 1)["throughput_per_hr"]
-                # With every turn charged, the twin's turn-aware routing saves 1-2% over sim.py's
-                # shortest-distance routes; with free first turns the two agreed within 1%.
-                self.assertAlmostEqual(a, b, delta=0.025 * a)
+                # A turn takes as long as two cells, so the twin's turn-aware routes save up to 4%
+                # over sim.py's shortest ones; with free first turns the two agree within 1%.
+                self.assertAlmostEqual(a, b, delta=0.05 * a)
                 self.assertGreaterEqual(b, a - 1e-9)   # turn-aware routing never hurts
                 a0 = ideal_run(pol, seed, 50, 1, real_turns=False)["throughput_per_hr"]
                 b0 = run_static(pol, seed, 50, 1, real_turns=False)["throughput_per_hr"]
@@ -108,6 +113,17 @@ class Twin(unittest.TestCase):
         rep = check(r["_twin"])
         self.assertEqual(rep["node_conflicts"] + rep["pod_conflicts"] + rep["station_conflicts"]
                          + rep["clearance_conflicts"], 0)
+
+    def test_column_station_is_valid_and_faster(self):
+        try:
+            for station in ("column", "column:2"):
+                r = run_static("abc", 2, 50, 4, record=True, station=station)
+                rep = check(r["_twin"])
+                self.assertEqual((rep["node_conflicts"], rep["pod_conflicts"], rep["station_conflicts"],
+                                  rep["problems"]), (0, 0, 0, []))
+                self.assertGreater(r["throughput_per_hr"], run_static("abc", 2, 50, 4)["throughput_per_hr"])
+        finally:
+            F.set_station("aisle")
 
     def test_bay_station_is_valid_and_keeps_column_open(self):
         try:

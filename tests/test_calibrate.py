@@ -3,6 +3,7 @@ import asyncio
 import random
 import tempfile
 import unittest
+from itertools import product
 from pathlib import Path
 from unittest import mock
 
@@ -70,10 +71,12 @@ class RealTurns(unittest.TestCase):
 class Course(unittest.TestCase):
     def test_a_loaded_robot_may_drive_the_course(self):
         home = PODS[calibrate.POD]
-        for clockwise in (True, False):
+        self.addCleanup(F.set_station, "aisle")
+        for clockwise, station in product((True, False), ("aisle", "column")):
+            F.set_station(station)
             nodes = calibrate._lap(clockwise)
             self.assertEqual((nodes[0], nodes[-1]), (home, home))
-            self.assertIn(PICK, nodes)
+            self.assertEqual(PICK in nodes, station == "aisle")
             for a, b in zip(nodes, nodes[1:]):
                 self.assertIn(b, dict(F.fleet_neighbors(a)))
             self.assertFalse(F.POD_SPOTS & set(nodes[1:-1]))
@@ -82,11 +85,15 @@ class Course(unittest.TestCase):
         # Not config.py's own numbers: those it must not simply repeat.
         real = dict(TURN_SECONDS=0.9, UTURN_SECONDS=1.5, LIFT_SECONDS=1.7, LOWER_SECONDS=1.4)
         with mock.patch.multiple(C, **real):
-            values, half = calibrate.estimate(calibrate.drive_virtual(4))
-        for name, value in real.items():
-            self.assertAlmostEqual(values[name], value, delta=0.15, msg=name)
-        self.assertAlmostEqual(values["SECONDS_PER_CELL"], C.SECONDS_PER_CELL, delta=0.08)
-        self.assertAlmostEqual(2 * half, C.SECONDS_PER_CELL, delta=0.12)
+            for station in ("column", "aisle"):
+                values, half = calibrate.estimate(calibrate.drive_virtual(4, station=station))
+                for name, value in real.items():    # virtual robots don't brake, so nothing is added for that
+                    self.assertAlmostEqual(values[name], value, delta=0.15, msg=name)
+                self.assertAlmostEqual(values["SECONDS_PER_CELL"], C.SECONDS_PER_CELL, delta=0.08)
+                if station == "aisle":
+                    self.assertAlmostEqual(2 * half, C.SECONDS_PER_CELL, delta=0.12)
+                else:
+                    self.assertIsNone(half)
 
     def test_too_few_laps_is_an_error_not_a_guess(self):
         with self.assertRaisesRegex(ValueError, "not enough"):

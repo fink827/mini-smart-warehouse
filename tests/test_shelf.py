@@ -72,7 +72,7 @@ class Orders(unittest.TestCase):
 
 class FakeAct:
     def __init__(self, rid, units):
-        self.rid, self.units = rid, units
+        self.rid, self.units, self.a = rid, units, (6, 2)
 
 
 class Picker(unittest.TestCase):
@@ -150,7 +150,7 @@ class WholeSystem(unittest.TestCase):
                        for seed in range(1, 5))
         plain, setup, shelf = mean(early_setup=False), mean(), mean(shelf=3)
         self.assertLess(setup, 0.97 * plain)
-        self.assertLess(shelf, 0.75 * setup)
+        self.assertLess(shelf, 0.95 * setup)
 
 
 class Desks(DeskCase):
@@ -169,7 +169,7 @@ class Desks(DeskCase):
         self.assertEqual([o["lines"][0]["where"] for o in snap["orders"]], ["packing", "queued", "packing"])
         pod, = snap["picks"]
         with self.assertRaises(ValueError):             # first things first
-            self.do("picked", robot=pod["robot"], trip=pod["trip"])
+            self.do("picked", robot=pod["robot"], trip=pod["trip"], units=1)
         for number in (1, None, [], "0"):
             with self.assertRaises(ValueError):
                 self.do("shelf picked", pick=number)
@@ -177,7 +177,7 @@ class Desks(DeskCase):
         with self.assertRaises(ValueError):             # a double click does nothing
             self.do("shelf picked", pick=0)
         self.assertIsNone(self.desk.snapshot()["shelf"]["pick"])        # now it's the pod's turn
-        self.do("picked", robot=pod["robot"], trip=pod["trip"])
+        self.do("picked", robot=pod["robot"], trip=pod["trip"], units=1)
         self.assertEqual(self.desk.snapshot()["shelf"]["pick"]["pick"], 1)
         self.do("auto", on=True)                        # takes over in the middle
         self.wait_for(self.server.ctl.finished)

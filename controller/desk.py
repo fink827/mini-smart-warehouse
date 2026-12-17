@@ -324,8 +324,9 @@ class Desk:
                                   "units": pick.units, "items": self._items(pick.lines)}}
 
     def _next(self):
-        """The pod to get ready for. More items can join until it arrives."""
-        trip = self.ctl.next_pick()
+        """The pod to get ready for, perhaps already at the station. More items can still join."""
+        docked = self.picker.docked
+        trip = docked[0].trip if docked else self.ctl.next_pick()
         return trip and {"robot": trip.robot, "pod": trip.pod, "units": trip.units, "items": self._items(trip.lines)}
 
     def _orders(self):

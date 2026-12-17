@@ -153,8 +153,38 @@ class Dispatch(LayoutCase):
                 return rid, act
             ctl.done(rid, act.seq)
 
+    def test_late_lines_join_until_the_pick_is_finished(self):
+        more = []
+        ctl = self.controller(more=lambda act, units: more.append((act.rid, units)))
+        a, b, c = self.items("B4")
+        ctl.add_order([(a, 1)])
+        rid, pick = self.drive_until(ctl, "pick")
+        self.assertIn(pick.a, F.SPOTS)
+        ctl.add_order([(b, 2)])                 # the picker is told, and takes these too
+        self.assertEqual((more, pick.units, ctl.queue), ([(rid, 2)], 3, []))
+        ctl.done(rid, pick.seq)
+        self.assertIsNotNone(ctl.orders[1]["picked"])
+        ctl.add_order([(c, 1)])                 # too late: needs its own trip
+        self.assertEqual([t.pod for t in ctl.queue], ["B4"])
+
+    def test_trip_that_completes_more_orders_goes_first_but_nobody_waits_forever(self):
+        def first(age, **options):
+            ctl = self.controller(**options)
+            ctl.add_order([(self.items("A1")[0], 1)])       # keeps the only robot busy
+            ctl.add_order([(self.items("C1")[0], 1)])
+            self.clock.call_later(age, lambda: None)
+            self.clock.step()
+            for sku in self.items("B4"):
+                ctl.add_order([(sku, 1)])
+            rid, lower = self.drive_until(ctl, "lower")
+            ctl.done(rid, lower.seq)
+            return next(iter(ctl.active))
+        self.assertEqual(first(1), "B4")
+        self.assertEqual(first(1, rule="fifo"), "C1")
+        self.assertEqual(first(300), "C1")
+
     def test_late_lines_join_until_the_pick_starts(self):
-        ctl = self.controller()
+        ctl = self.controller(pick_pooling=False)
         a, b, c = self.items("B4")
         ctl.add_order([(a, 1)])
         rid, lift = self.drive_until(ctl, "lift")
@@ -273,9 +303,26 @@ class EndToEnd(LayoutCase):
                 act.deps.clear()
             return real(graph, rid)
         with mock.patch.object(adg.Graph, "releasable", reckless):
-            r = run(4, 100, 300, 1)
-        self.assertGreater(r["report"]["node_conflicts"], 0)
+            for station in ("column", "aisle"):
+                r = run(4, 200, 420, 1, station=station)
+                self.assertGreater(r["report"]["node_conflicts"], 0)
         self.assertGreater(r["report"]["clearance_conflicts"], 0)
+
+    def test_pods_wait_next_to_the_one_being_picked(self):
+        """The reason for several pick spots: the next pod is already there. One picker all the same."""
+        r = run(4, 200, 420, 1, self.ROUGH)
+        self.assert_clean(r, 200)
+        picks = sorted((d for d in r["picker"].log if d.op == "pick"), key=lambda d: d.start)
+        self.assertGreater(len({d.a for d in picks}), 2)
+        self.assertLessEqual({d.a for d in picks}, set(F.LAYOUTS["column"]))
+        for a, b in zip(picks, picks[1:]):
+            self.assertLessEqual(a.end, b.start)
+        waited = 0
+        for robot in r["robots"]:
+            for pick in (d for d in picks if d.robot == robot.rid):
+                here = max(d.end for d in robot.log if d.end <= pick.start + 1e-9)
+                waited += any(other.start < here < other.end for other in picks)
+        self.assertGreater(waited, 20)
 
     def test_a_real_deadlock_is_reported(self):
         with mock.patch.object(adg.Graph, "releasable", lambda graph, rid: None):
@@ -285,7 +332,8 @@ class EndToEnd(LayoutCase):
     def test_lookahead_keeps_a_lone_robot_rolling(self):
         """With 1 robot nothing is in the way, so it should never pause between moves."""
         def pauses(lookahead):
-            log = run(1, 30, 60, 1, Noise(0.25, 0, drops_per_hr=0), lookahead=lookahead)["robots"][0].log
+            log = run(1, 30, 60, 1, Noise(0.25, 0, drops_per_hr=0), lookahead=lookahead,
+                      station="aisle")["robots"][0].log
             return sum(a.op == b.op == "move" and a.b != PICK and b.start - a.end > 1e-6
                        for a, b in zip(log, log[1:]))
         self.assertGreater(pauses(1), 0)
