@@ -2,11 +2,12 @@
 import math
 import re
 import shutil
+import struct
 import tempfile
 import unittest
 from pathlib import Path
 
-from hardware import check, design as D, drawings, fit, parts
+from hardware import check, design as D, drawings, fit, parts, prints
 from warehouse import config as C
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -54,6 +55,27 @@ class Design(unittest.TestCase):
     def test_uneven_load_is_worse(self):
         self.assertLess(check.balance(500)[0], 0)
         self.assertGreater(check.balance(500, 15)[0], check.balance(500)[0] + 5)
+
+
+class Prints(unittest.TestCase):
+    def test_pieces_are_closed_solids(self):
+        for name, make in prints.PIECES.items():
+            for solid in make():
+                edges = [(f[i], f[(i + 1) % 3]) for f in solid for i in range(3)]
+                self.assertEqual(len(edges), len(set(edges)), name)
+                self.assertEqual(set(edges), {(b, a) for a, b in edges}, name)     # every edge has two sides
+                volume = sum(a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
+                             + a[2] * (b[0] * c[1] - b[1] * c[0]) for a, b, c in solid) / 6
+                self.assertGreater(volume, 10, name)                               # and faces outwards
+
+    def test_files_are_up_to_date(self):
+        for name, make in prints.PIECES.items():
+            data = (ROOT / f"hardware/prints/{name}.stl").read_bytes()
+            fresh = prints.stl(make())
+            self.assertEqual(len(data), len(fresh), "run python3 -m hardware.prints")
+            for at in range(84, len(data), 50):         # the last digit may differ between computers
+                for a, b in zip(struct.unpack_from("<12f", data, at), struct.unpack_from("<12f", fresh, at)):
+                    self.assertAlmostEqual(a, b, places=3, msg="run python3 -m hardware.prints")
 
 
 class Fit(unittest.TestCase):
