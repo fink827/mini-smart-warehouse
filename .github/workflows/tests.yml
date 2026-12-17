@@ -1,0 +1,45 @@
+# Runs every test on each pull request and each change to master.
+# Results: the Actions tab on GitHub, or the check mark next to a commit.
+name: tests
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:                 # a newer push to the same pull request replaces the older run
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  python:
+    name: Python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.14"]      # the oldest version the README promises, and the Mac's
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: python -m pip install -r requirements.txt -r requirements-camera.txt
+      - name: Check that no tests will be skipped (OpenCV and a C++ compiler)
+        run: python -c "import cv2" && g++ --version
+      - run: python -m unittest discover tests
+
+  firmware:
+    name: Firmware core
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: sh firmware/test/run.sh

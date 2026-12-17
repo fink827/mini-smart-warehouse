@@ -87,13 +87,13 @@ def station_step(st):
         return ""
     lose = g[(2, 1)]
     win = g[(max(r["robots"] for r in st), 1)]
-    return (f"<li><b>Leave room for a packing bay.</b> With 2 robots the station on the aisle is better "
-            f"(the bay costs {abs(lose['gain_pct']):.1f}% throughput from the longer detour). From {flip} robots on, "
-            f"the bay wins without batching (+{win['gain_pct']:.1f}% at {win['robots']} robots) because column 6 stays open; "
+    return (f"<li><b>Keep the packing station on the aisle.</b> With 2 robots a bay costs {abs(lose['gain_pct']):.1f}% throughput, "
+            f"because every trip gets longer. Without batching the bay wins from {flip} robots on "
+            f"(+{win['gain_pct']:.1f}% at {win['robots']} robots), because column 6 stays open; "
             + (f"with batches of 5 it wins only from {flip5} robots. " if flip5 is not None else
                f"with batches of 5 it never wins at up to {win['robots']} robots. ")
-            + f"Build the station so it can slide one cell east when robot {flip} arrives, and check the pooling "
-              f"results for 4 robots before moving it.</li>")
+            + f"A station that can slide one cell east is cheap insurance, but only a fleet of {flip} or more that doesn't pool "
+              f"orders would need it.</li>")
 
 
 def fleet4_meta():
@@ -166,11 +166,11 @@ def main():
     pool = next(r for r in stream if r["release"] == "pool")
     none = next(r for r in stream if r["release"] == "none")
     steps = [
-        f"<li><b>Build traffic control into the fleet manager from day one.</b> With 2 robots the old twin was about {over(2):.0f}% optimistic; by robot 4 it was {over(4):.0f}% optimistic. The booking-table planner in <code>warehouse/fleet.py</code> is small enough to run on the laptop that sends MQTT commands, and its plans are exactly what the robots should execute.</li>",
+        f"<li><b>Build traffic control into the fleet manager from day one.</b> With 2 robots the old twin was about {over(2):.0f}% optimistic; by robot 4 it was {over(4):.0f}% optimistic. The booking-table planner in <code>warehouse/fleet.py</code> runs live on the laptop (<code>controller/</code>), which sends its plans to the robots step by step.</li>",
         f"<li><b>Implement pool batching, not fixed batches.</b> On 2 robots it raises the rate at which 95% of orders finish within 5 minutes from {none['sla_cap']}/hr to {pool['sla_cap']}/hr, it is never slower than no batching, and nobody waits for batch-mates. It is a few lines in the fleet manager: before dispatching a trip, add any new order lines for the same pod.</li>",
         slotting_step(spread, fleet4),
         station_step(station),
-        "<li><b>Calibrate before trusting any of these numbers.</b> Time robot 1 per cell, per turn, and per lift with the overhead camera, put the values in <code>config.py</code>, and rerun. The pod-bottleneck effect depends on pick and lift times, so its size will move.</li>",
+        "<li><b>Calibrate before trusting any of these numbers.</b> Measure robot 1 with <code>python3 -m controller.calibrate</code>, which puts its timings into <code>config.py</code>, and rerun. The pod-bottleneck effect depends on pick and lift times, so its size will move.</li>",
         "<li><b>Run the physical test that separates the models.</b> 4 robots, ABC, 50 orders: the original twin predicts about "
         + f"{next(r for r in fid if r['robots'] == 4 and r['model'] == 'ideal')['abc']:.0f}"
         + " orders/hr and the traffic-aware twin about "

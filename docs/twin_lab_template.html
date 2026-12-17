@@ -157,7 +157,7 @@ ul.plain { margin: 0; padding-left: 1.1em; display: grid; gap: 6px; max-width: 7
 <section>
   <span class="eyebrow">Finding 1 · fidelity</span>
   <h2>The old twin is close at 2 robots and badly wrong at 4</h2>
-  <div class="col"><p>With your current 2 robots, the original twin over-predicts ABC throughput by about /*F2*/%, so the slotting result in the README holds. Each robot you add makes it worse: at 4 robots it over-predicts ABC by /*F4*/% and overstates ABC's advantage over random slotting. Both models use identical orders and timings; the only difference is that robots in the new twin are solid and can't share a pod.</p></div>
+  <div class="col"><p>With your current 2 robots, the original twin over-predicts ABC throughput by about /*F2*/%, so the slotting result holds. Each robot you add makes it worse: at 4 robots it over-predicts ABC by /*F4*/% and overstates ABC's advantage over random slotting. Both models use identical orders and timings; the only difference is that robots in the new twin are solid and can't share a pod.</p></div>
   <div class="figs">
     <figure><h3>Throughput vs fleet size, ABC slotting</h3><div id="figFid"></div>
       <div class="key"><span style="--c:var(--muted)" class="dash">original twin</span><span style="--c:var(--tape)">traffic-aware twin</span></div>
@@ -197,8 +197,8 @@ ul.plain { margin: 0; padding-left: 1.1em; display: grid; gap: 6px; max-width: 7
 
 <section>
   <span class="eyebrow">Finding 4 · layout</span>
-  <h2>From the third robot on, move packing off the aisle</h2>
-  <div class="col"><p>The pick point sits on the column-6 tape. While a robot is picking, nothing else can use that stretch of column 6 or wait right beside it. Putting the station in a bay one cell east of the column costs every trip a short detour, but keeps the column open. The trade flips with fleet size: without batching at 3 robots, with batching at 4. The build can be laid out for it now.</p></div>
+  <h2>Keep packing on the aisle</h2>
+  <div class="col"><p>The pick point sits on the column-6 tape. While a robot is picking, nothing else can use that stretch of column 6 or wait right beside it. Putting the station in a bay one cell east of the column costs every trip a short detour, but keeps the column open. The detour usually costs more than the open column saves: the bay only wins at 4 robots without batching, and only by a little.</p></div>
   <div class="figs">
     <figure><h3>Bay station vs aisle station, throughput change</h3><div id="figStation"></div>
       <div class="key"><span style="--c:var(--tape)">no batching</span><span style="--c:var(--r0)">batches of 5</span></div>
