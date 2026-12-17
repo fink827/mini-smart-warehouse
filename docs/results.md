@@ -110,7 +110,7 @@ A new slotting policy, `spread:W`, deals the fast movers round-robin across the 
 | 3 | 3 | +5.4% ± 2.6% | −2.9% |
 | 4 | 6 | **+10.1% ± 2.1%** | −4.9% |
 
-The best width is only a point estimate: at 3 robots W = 3 to 6 and at 4 robots W = 3 to 16 give nearly the same. The original twin points the wrong way: it says spreading always hurts, because it can't see the pod bottleneck. With batches of 5, plain ABC is best again at every fleet size, since batching already relieves the hot pod. With orders arriving over time and pooling (below), spreading is also slightly slower than plain ABC (4 robots: +0.07 ± 0.02 min average response at 180 orders/hr). So: pool, and keep ABC.
+The best width is only a point estimate: at 3 robots W = 3 to 6 and at 4 robots W = 3 to 16 give nearly the same. The original twin points the wrong way: it says spreading always hurts, because it can't see the pod bottleneck. With batches of 5, plain ABC is best again at every fleet size, since batching already relieves the hot pod. With orders arriving over time and pooling (below), spreading is also slightly slower than plain ABC (4 robots: +0.03 ± 0.02 min average response at 180 orders/hr). So: pool, and keep ABC.
 
 ## Fifth result: batching with orders arriving over time (Experiment 3)
 
@@ -144,14 +144,16 @@ Same method, 4 robots, 5 paired replications of a 2-hour shift, rates 180 to 420
 
 | Release | Station · slotting | 95% within 5 min up to | Mean response at 300/hr |
 | --- | --- | ---: | ---: |
-| No batching | aisle · ABC | at no tested rate (unstable from 180/hr) | unstable |
-| No batching | aisle · spread over 3 | at no tested rate (unstable from 180/hr) | unstable |
-| No batching | bay · ABC | at no tested rate (unstable from 180/hr) | unstable |
-| **Pooling** | **aisle · ABC** | **360/hr** | **2.03 min** |
-| **Pooling** | aisle · spread over 3 | 360/hr | 2.07 min |
-| **Pooling** | bay · ABC | 360/hr | 2.02 min |
+| No batching | aisle · ABC | at no tested rate | unstable |
+| No batching | aisle · spread over 3 | at no tested rate | unstable |
+| No batching | bay · ABC | at no tested rate | unstable |
+| No batching | column · ABC | 240/hr | unstable |
+| Pooling | aisle · ABC | 420/hr+ | 1.42 min |
+| Pooling | aisle · spread over 3 | 420/hr+ | 1.49 min |
+| Pooling | bay · ABC | 420/hr+ | 1.42 min |
+| **Pooling** | **column · ABC** | **420/hr+** | **0.65 min** |
 
-Without batching, 4 robots can't keep up with 180 orders/hr on either layout (rates below 180 weren't tested): extra robots mostly add congestion at packing. With pooling, 4 robots stay stable at every rate tested and meet the 5-minute target up to 360/hr. The three layouts are nearly tied with pooling. The bay is 0.04 ± 0.02 min faster than the aisle station at 180/hr and statistically tied from 300/hr on; spreading is 0.07 ± 0.02 min slower at 180/hr and tied from 300/hr on.
+The sixth result explains the stations. With one pick point (aisle or bay) and no batching, 4 robots can't meet the 5-minute target even at 180 orders/hr (lower rates weren't tested): extra robots mostly add congestion at packing. Pooling fixes that, and the two one-point stations are then nearly tied. Letting robots stop anywhere on column 6 cuts the average by another 0.36 ± 0.03 min at 180/hr and 1.32 ± 0.11 min at 420/hr, about half.
 
 ## Sixth result: let robots stop anywhere along the packing side
 

@@ -196,7 +196,7 @@ def main():
         "/*SEEDS*/": str(seeds_fid), "/*S_SEEDS*/": str(len({r["seed"] for r in s_raw})),
         "/*SPREAD_CALLOUTS*/": "".join(callouts), "/*FLEET_BLOCK*/": fleet_html,
         "/*BUILD_STEPS*/": "".join(steps), "/*POOL_NOTE*/": pool_note,
-        "/*STATION_TABLE*/": fleet4_table(fleet4, *fleet4_meta()), "/*VAL_TRIPS*/": os.environ.get("VAL_TRIPS", "2,605"),
+        "/*STATION_TABLE*/": fleet4_table(fleet4, *fleet4_meta()), "/*VAL_TRIPS*/": os.environ.get("VAL_TRIPS", "3,504"),
     }
     for k, v in rep.items():
         html = html.replace(k, v)
