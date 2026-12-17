@@ -1,36 +1,39 @@
-// Every number that describes the robot or how it drives. Replace the MEASURE ones with
-// values from the CAD model, then fine-tune on the real robot.
+// How the robot drives. Its sizes, parts and speeds come from hardware/config.py by way of
+// physical.h: change them there, then run python3 -m hardware.update. Fine-tune the rest here.
 #pragma once
+
+#include "physical.h"
 
 namespace wh {
 
 struct Config {
-  // ---- Robot geometry: MEASURE (these are from hardware/design.py) ----
-  float wheel_base_mm = 79.0f;       // distance between the middles of the two wheels
-  float wheel_diameter_mm = 40.0f;
-  float sensor_to_axle_mm = 45.0f;   // line sensor to the wheel axle, along the robot
-  float sensor_pitch_mm = 8.0f;      // between neighbouring sensors on the QTR-MD-05RC
+  // ---- Robot geometry ----
+  float wheel_base_mm = physical::WHEEL_BASE;              // distance between the middles of the two wheels
+  float wheel_diameter_mm = physical::WHEEL_DIAMETER;
+  float sensor_to_axle_mm = physical::SENSOR_TO_AXLE;      // line sensor to the wheel axle, along the robot
+  float sensor_pitch_mm = physical::SENSOR_PITCH;          // between neighbouring sensors
 
   // ---- Drive train ----
-  float gear_ratio = 100.37f;        // Pololu's "100:1"
-  float counts_per_motor_rev = 12.0f;
-  float top_speed_mm_s = 650.0f;     // wheel speed at full power, only used as a first guess
+  float gear_ratio = physical::GEAR_RATIO;
+  float counts_per_motor_rev = physical::COUNTS_PER_MOTOR_REV;
+  // wheel speed at full power, only used as a first guess
+  float top_speed_mm_s = physical::MOTOR_RPM * physical::BATTERY_USUAL / 6 / 60 * 3.14159265f * physical::WHEEL_DIAMETER;
 
   // ---- Floor ----
-  float cell_mm = 160.0f;            // between tape lines
-  float tape_mm = 19.0f;             // tape width: MEASURE
+  float cell_mm = physical::CELL;  // between tape lines
+  float tape_mm = physical::TAPE;  // tape width
 
-  // ---- Line sensor: MEASURE, see the README in this folder ----
-  float white_us = 250.0f;           // reading above the white board
-  float black_us = 1800.0f;          // reading above the tape
+  // ---- Line sensor ----
+  float white_us = physical::LINE_WHITE_US;  // reading above the white board
+  float black_us = physical::LINE_BLACK_US;  // reading above the tape
 
   // ---- Driving ----
-  float speed_mm_s = 250.0f;         // between intersections
+  float speed_mm_s = physical::SPEED;        // between intersections
   float creep_mm_s = 25.0f;          // slowest speed when pulling up to a node
-  float accel_mm_s2 = 600.0f;
-  float turn_rad_s = 3.5f;
+  float accel_mm_s2 = physical::ACCEL;
+  float turn_rad_s = physical::TURN_SPEED;
   float turn_creep_rad_s = 0.35f;
-  float turn_accel_rad_s2 = 15.0f;
+  float turn_accel_rad_s2 = physical::TURN_ACCEL;
 
   // Line following: steering in radians per mm driven, for a line `e` mm to the left
   float line_kp = 0.004f;
@@ -40,10 +43,10 @@ struct Config {
   // Wheel speed control: motor power (0 to 1) per mm/s of error
   float wheel_kp = 0.0015f;
   float wheel_ki = 0.012f;
-  float max_power = 0.8f;
+  float max_power = physical::MAX_POWER;
 
   // ---- Lift ----
-  float lift_s = 0.6f;               // time to raise or lower a pod smoothly
+  float lift_s = physical::LIFT_SECONDS;     // time to raise or lower a pod smoothly
   float lift_settle_s = 0.2f;
 
   // ---- When something is wrong ----

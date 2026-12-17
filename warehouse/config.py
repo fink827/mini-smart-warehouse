@@ -1,13 +1,14 @@
-"""All tunable numbers in one place.
+"""The warehouse's settings: layout, timing, demand. Sizes come from hardware/config.py.
 
 Timing values are placeholders. Once a real robot drives, measure them
 (stopwatch + the overhead camera) and replace these. That calibration step
 is what turns this model into a real digital twin.
 """
+from hardware import design as _D
 
-# ---- Floor layout (matches the 4 x 3 ft board in the plan) ----
-GRID_COLS = 7          # tape columns, numbered 0..6 left to right
-GRID_ROWS = 6          # tape rows, numbered 0..5 top to bottom
+# ---- Floor layout ----
+GRID_COLS = _D.COLS    # tape columns, numbered 0..6 left to right
+GRID_ROWS = _D.ROWS    # tape rows, numbered 0..5 top to bottom
 
 # Four 2x2 blocks of shelf pods. Key = block letter, value = top-left node.
 POD_BLOCKS = {"A": (1, 1), "B": (4, 1), "C": (1, 3), "D": (4, 3)}
@@ -19,9 +20,9 @@ DOCKS = [(1, 5), (0, 5)]
 PICK_BETWEEN = ((6, 2), (6, 3))
 
 # ---- Robot timing (seconds) — CALIBRATE THESE ----
-# What to expect from the firmware's settings (firmware/robot/src/config.h: 25 cm/s between
-# crossings). controller/calibrate.py measured 0.66, 1.29, 2.05, 1.17 and 1.37 seconds on
-# robots with simulated physics; these numbers leave room for a real floor.
+# What to expect from the firmware at 200 mm/s: controller/calibrate.py measured 0.81, 1.13, 1.6,
+# 1.0 and 1.2 seconds on robots with simulated physics. So straight driving has no room to spare
+# here, and turns and lifts do.
 SECONDS_PER_CELL = 0.8     # one grid cell (16 cm)
 TURN_SECONDS = 1.6         # extra time for each 90-degree turn
 UTURN_SECONDS = 2.4        # extra time for turning around (only used when every turn is counted)
@@ -35,11 +36,11 @@ REFILL_SECONDS_PER_UNIT = 1.0   # restocking the station shelf, per item taken f
 REACH_SECONDS_PER_CELL = 0.25   # moving on to a pick spot one cell further along
 SHELF_BATCH = 3            # most orders picked from the station shelf in one go
 
-# ---- Overhead camera (millimetres) — MEASURE THESE ----
-CELL_MM = 160              # between two tape lines
-CAMERA_HEIGHT_MM = 1300    # camera lens above the board
-ROBOT_MARKER_MM = 50       # top of the robot above the board
-POD_MARKER_MM = 150        # top of a pod above the board, standing on the floor
+# ---- Overhead camera (millimetres) — change these in hardware/config.py ----
+CELL_MM = _D.CELL                       # between two tape lines
+CAMERA_HEIGHT_MM = _D.CAMERA_HEIGHT     # camera lens above the board
+ROBOT_MARKER_MM = _D.ROBOT_HEIGHT       # top of the robot above the board
+POD_MARKER_MM = _D.POD_HEIGHT           # top of a pod above the board, standing on the floor
 
 # ---- Demand ----
 SKUS_PER_POD = 3           # bins per pod

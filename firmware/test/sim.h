@@ -14,7 +14,7 @@
 
 namespace sim {
 
-constexpr float CELL = 160, TAPE = 19, MARK = 25;  // mm; MARK: half length of the pick mark
+constexpr float CELL = physical::CELL, TAPE = physical::TAPE, MARK = 25;  // mm; MARK: half length of the pick mark
 constexpr int COLS = 7, ROWS = 6;
 inline float tail = 0;             // mm of tape beyond the outermost crossings
 constexpr float TICK = 0.005f, STEP = 0.001f;

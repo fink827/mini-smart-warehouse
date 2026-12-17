@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from hardware import check, design as D, drawings, fit, parts, prints
+from hardware import check, config as H, design as D, drawings, fit, parts, prints, update
 from warehouse import config as C
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -22,15 +22,22 @@ class Design(unittest.TestCase):
         self.assertLess(check.inside_outline(((0, 1), (0, D.HALF_WIDTH + 2), (0, 1))), 0)
         self.assertGreater(check.overlap(((0, 5), (0, 5), (0, 5)), ((4, 9), (4, 9), (4, 9))), 0)
 
-    def test_firmware_has_the_same_numbers(self):
-        text = (ROOT / "firmware/robot/src/config.h").read_text()
-        for name, value in (("wheel_base_mm", D.WHEEL_BASE), ("wheel_diameter_mm", D.WHEEL_DIAMETER),
-                            ("sensor_to_axle_mm", D.SENSOR_TO_AXLE), ("tape_mm", D.TAPE), ("cell_mm", D.CELL),
-                            ("speed_mm_s", 1000 * check.SPEED), ("accel_mm_s2", 1000 * check.ACCEL),
-                            ("turn_accel_rad_s2", check.TURN_ACCEL)):
-            self.assertEqual(float(re.search(rf"float {name} = ([\d.]+)f", text).group(1)), value, name)
-        self.assertEqual((C.CELL_MM, C.GRID_COLS, C.GRID_ROWS, C.POD_MARKER_MM), (D.CELL, D.COLS, D.ROWS, D.POD_HEIGHT))
-        self.assertAlmostEqual(C.ROBOT_MARKER_MM, D.ROBOT_HEIGHT, delta=1)
+    def test_firmware_and_warehouse_have_the_same_numbers(self):
+        self.assertEqual(update.HEADER.read_text(), update.header(), "run python3 -m hardware.update")
+        self.assertEqual((C.CELL_MM, C.GRID_COLS, C.GRID_ROWS, C.POD_MARKER_MM, C.CAMERA_HEIGHT_MM),
+                         (H.CELL, H.COLS, H.ROWS, H.POD_HEIGHT, H.CAMERA_HEIGHT))
+        body = (ROOT / "firmware/test/sim.h").read_text()       # the simulated floor is the same one
+        self.assertIn("CELL = physical::CELL, TAPE = physical::TAPE", body)
+        self.assertIn(f"COLS = {H.COLS}, ROWS = {H.ROWS}", body)
+
+    def test_pins_are_used_once_and_work_on_this_board(self):
+        text = (ROOT / "firmware/robot/pins.h").read_text()
+        pins = [int(v) for _, v in re.findall(r"PIN_(\w+) = (\d+)", text) if _ != "BUTTON"]
+        line = [int(v) for v in re.search(r"PIN_LINE\[5\] = \{([\d, ]+)\}", text).group(1).split(",")]
+        encoders = [int(v) for v in re.findall(r"PIN_(?:LEFT|RIGHT)_[AB] = (\d+)", text)]
+        self.assertEqual(len(pins + line), len(set(pins + line)))
+        self.assertFalse(set(pins + line) & {0, 1, 2, 3, 5, *range(6, 13), 15, 20, 24, 37, 38})
+        self.assertTrue(all(p < 34 for p in pins + line if p not in encoders))      # 34 to 39 are inputs only
 
     def test_drawings_are_up_to_date(self):
         for name, draw in (("robot", drawings.robot), ("board", drawings.board)):
@@ -49,12 +56,12 @@ class Design(unittest.TestCase):
         for p in parts.PARTS:
             self.assertIn(f"| {p.name} |", guide)
             if p.price:
-                self.assertIn(f"({p.link}) | {p.count} | ${p.price:.2f} |", guide)
+                self.assertIn(f"{'(' + p.link + ')' if p.link else p.number} | {p.count} | ${p.price:.2f} |", guide)
 
 
     def test_uneven_load_is_worse(self):
-        self.assertLess(check.balance(500)[0], 0)
-        self.assertGreater(check.balance(500, 15)[0], check.balance(500)[0] + 5)
+        self.assertLess(check.balance(450)[0], 0)
+        self.assertGreater(check.balance(450, 15)[0], check.balance(450)[0] + 5)
 
 
 class Prints(unittest.TestCase):

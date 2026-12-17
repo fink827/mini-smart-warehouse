@@ -1,4 +1,4 @@
-// Mini Smart Warehouse robot, for the Adafruit ESP32 Feather V2 (ESP32 core 3.x, no libraries).
+// Mini Smart Warehouse robot, for an ESP32 DevKitC with 38 pins (ESP32 core 3.x, no libraries).
 //
 // This file only moves data between the hardware and the robot's brain (src/robot.cpp), which
 // is tested on a computer. Wi-Fi gets its own task, so a slow network never holds up driving.
@@ -169,8 +169,9 @@ void setup() {
   start_encoder(left_wheel);
   start_encoder(right_wheel);
 
-  pinMode(PIN_BUTTON, INPUT);
-  while (digitalRead(PIN_BUTTON) == LOW || millis() < 300) {
+  pinMode(PIN_BUTTON, INPUT_PULLUP);
+  Serial.println("press BOOT now for sensor readings");
+  while (millis() < 3000) {
     if (digitalRead(PIN_BUTTON) == LOW) sensor_readings();   // never returns
   }
 

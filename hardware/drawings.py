@@ -13,7 +13,7 @@ DOCS = Path(__file__).resolve().parent.parent / "docs"
 INK, GRAY, FAINT = "#1f2933", "#66727f", "#c9d1d9"
 BLUE, ORANGE, GREEN, TAPE = "#2f6fab", "#c8641b", "#3c7a4e", "#22272e"
 FILL = {"motor": "#d9e6f2", "wheel": "#4a5561", "battery": "#f3e2cf", "caster": "#e3e7eb", "line": "#dcebdf",
-        "servo": "#e6def0", "Feather": "#dcebdf", "regulator": "#dcebdf", "driver": "#dcebdf",
+        "servo": "#e6def0", "ESP32": "#dcebdf", "regulator": "#dcebdf", "driver": "#dcebdf",
         "plugs": "#eef2f5", "rod": "#b9c2cb"}
 
 
@@ -96,7 +96,7 @@ def robot():
     v.text(0, 0, "Robot from above, lift plate dashed", 15, dy=-245, weight="600")
     v.poly(D.OUTLINE, "#fafbfc")
     for name in ("ball caster", "line sensor", "battery", "left motor", "right motor", "encoder plugs", "left wheel",
-                 "right wheel", "Feather", "motor driver", "5 V regulator", "servo", "left guide rod", "right guide rod"):
+                 "right wheel", "ESP32", "motor driver", "5 V regulator", "servo", "left guide rod", "right guide rod"):
         x, y, _ = boxes[name]
         if name == "ball caster":
             continue
@@ -113,7 +113,7 @@ def robot():
     v.text(16, -4, "servo", 12)
     v.text(22.6, 23, "driver", 11)
     v.text(42, 2, "5 V", 11)
-    v.text(42, -19, "Feather", 11)
+    v.text(40, -20, "ESP32", 11)
     v.text(0, 39.5, "wheel", 11, "#fff", dy=4)
     v.text(0, -39.5, "wheel", 11, "#fff", dy=4)
     v.line((54, 0), (63, 0), ORANGE, 2, arrows=False)
@@ -133,13 +133,16 @@ def robot():
     v.text(0, 0, "From the side, below a standing pod", 15, dy=-375, weight="600")
     p, under, leg = D.POD_SIDE / 2, D.POD_CLEARANCE, D.POD_LEG
     top = 78
-    v.poly([(-p, 0), (-p, top), (p, top), (p, 0), (p - leg, 0), (p - leg, under), (D.PLATE_SIDE / 2 + D.PLATE_PLAY, under),
-            (D.PLATE_TOP_SIDE / 2 + D.PLATE_PLAY, under + D.BEVEL_HEIGHT), (-D.PLATE_TOP_SIDE / 2 - D.PLATE_PLAY, under + D.BEVEL_HEIGHT),
-            (-D.PLATE_SIDE / 2 - D.PLATE_PLAY, under), (-p + leg, under), (-p + leg, 0)], "#f7efe2", ORANGE, 1.3)
-    v.text(0, 66, "pod with three bins", 12, ORANGE)
+    shelf, g = D.SHELF_HEIGHT, D.GUIDE_SIDE / 2
+    for s in (1, -1):
+        v.poly([(s * p, 0), (s * p, top), (s * (p - leg), top), (s * (p - leg), 0)], "#f7efe2", ORANGE, 1.3)
+        v.poly([(s * g, under), (s * g, shelf), (s * (D.PLATE_TOP_SIDE / 2 + D.PLATE_PLAY), shelf),
+                (s * (D.PLATE_SIDE / 2 + D.PLATE_PLAY), under)], "#f3cfa6", ORANGE, 1.1)
+    v.rect((-p, p), (shelf, shelf + D.SHELF), fill="#e8d2b4", stroke=ORANGE)
+    v.text(0, 66, "lowest shelf, with the printed guide below it", 12, ORANGE)
     v.line((-72, 0), (72, 0), INK, 2)
     v.rect((-55, 54), (D.BASE_BOTTOM, D.BASE_TOP), fill="#e9edf1")
-    for name in ("ball caster", "line sensor", "battery", "Feather", "5 V regulator", "motor driver", "servo",
+    for name in ("ball caster", "line sensor", "battery", "ESP32", "5 V regulator", "motor driver", "servo",
                  "left guide rod", "left motor"):
         x, _, z = boxes[name]
         if name == "ball caster":
@@ -164,7 +167,8 @@ def robot():
     # ---- pod from below
     v = View(page, 880, 285, 3.4)
     v.text(0, 0, "Pod from below, with a robot turning", 15, dy=-245, weight="600")
-    v.rect((-p, p), (-p, p), D.POD_CORNER, fill="#f7efe2", stroke=ORANGE)
+    v.rect((-p, p), (-p, p), fill="#f7efe2", stroke=ORANGE)
+    v.rect((-g, g), (-g, g), D.PLATE_CORNER + 2, fill="#f3cfa6", stroke=ORANGE, stroke_width=1)
     for half, dash in ((r + D.PLATE_PLAY, ""), (t + D.PLATE_PLAY, "")):
         v.rect((-half, half), (-half, half), D.PLATE_CORNER if half > 35 else 2, stroke=ORANGE, stroke_width=1)
     for c in (1, -1):
@@ -177,10 +181,10 @@ def robot():
     v.poly([(x * math.cos(turned) - y * math.sin(turned), x * math.sin(turned) + y * math.cos(turned)) for x, y in D.OUTLINE],
            "#d9e6f2", BLUE, 1.3, opacity=0.45)
     v.circle(0, 0, D.SWEPT_RADIUS, BLUE, dash="6 4")
-    v.across(-p, p, 63, p, f"{D.POD_SIDE:g}")
+    v.across(-p, p, 66, p, f"{D.POD_SIDE:g}")
     i = D.POD_INNER / 2
-    v.across(-i, i, -64, -50, f"{D.POD_INNER:g} between the legs", -1)
-    v.text(0, 3, f"sloped recess, {D.PLATE_SIDE + 2 * D.PLATE_PLAY:g} wide below,", 12)
+    v.across(-i, i, -66, -54, f"{D.POD_INNER:g} between the legs", -1)
+    v.text(0, 3, f"printed guide, opening {D.PLATE_SIDE + 2 * D.PLATE_PLAY:g} wide below,", 12)
     v.text(0, -3, f"{D.PLATE_TOP_SIDE + 2 * D.PLATE_PLAY:g} above, {D.BEVEL_HEIGHT:g} deep", 12, dy=6)
 
     # ---- notes
@@ -190,8 +194,8 @@ def robot():
              ("Turning circle of the robot, radius", f"{D.SWEPT_RADIUS:.1f}"),
              ("Lift plate: flat top / with slopes", f"{D.PLATE_TOP_SIDE:g} / {D.PLATE_SIDE:g}"),
              ("Servo crank / swing", f"{D.CRANK:g} / ±{D.CRANK_SWING:g}°"),
-             ("Pod, outside / corner radius", f"{D.POD_SIDE:g} / {D.POD_CORNER:g}"),
-             ("Pod leg / chamfer facing the robot", f"{D.POD_LEG:g} / {D.LEG_CHAMFER:g}"),
+             ("Pod, outside", f"{D.POD_SIDE:g}"),
+             ("Pod leg / shelf thickness", f"{D.POD_LEG:g} / {D.SHELF:g}"),
              ("Pod height", f"{D.POD_HEIGHT:g}")]
     for n, (what, value) in enumerate(notes):
         y = 610 + n * 27
@@ -205,12 +209,12 @@ def robot():
 
 
 def board():
-    page, w, h = [], 1180, 930
+    page, w, h = [], 1180, 980
     k = 0.78
-    mx, my = D.margins()
-    v = View(page, 125 + mx * k, 100 + my * k, k)       # origin: crossing (0, 0); y up, so rows go down
+    left, right, above, below = D.margins()
+    v = View(page, 100 + left * k, 100 + above * k, k)       # origin: crossing (0, 0); y up, so rows go down
     W, H, t = (D.COLS - 1) * D.CELL, (D.ROWS - 1) * D.CELL, D.TAPE / 2
-    v.rect((-mx, W + mx), (-H - my, my), fill="#fbfbf9", stroke_width=1.6)
+    v.rect((-left, W + right), (-H - below, above), fill="#fbfbf9", stroke_width=1.6)
     tail = D.TAPE_TAIL
     for c in range(D.COLS):
         v.rect((c * D.CELL - t, c * D.CELL + t), (-H - tail, tail), fill=TAPE, stroke="none")
@@ -219,7 +223,7 @@ def board():
     p = D.POD_SIDE / 2
     for name, (c, r) in sorted(PODS.items()):
         x, y = c * D.CELL, -r * D.CELL
-        v.rect((x - p, x + p), (y - p, y + p), D.POD_CORNER, fill="#f7e3c8", stroke=ORANGE, fill_opacity=0.93)
+        v.rect((x - p, x + p), (y - p, y + p), fill="#f7e3c8", stroke=ORANGE, fill_opacity=0.93)
         v.text(x, y, name, 14, dy=5, weight="600")
     docks = [x for x in list(DOCKS) + [e for e in EXTRA_DOCKS if e not in DOCKS]][:4]
     for n, (c, r) in enumerate(docks):
@@ -228,20 +232,22 @@ def board():
     for r in range(D.ROWS):
         v.circle(W, -r * D.CELL, 26, GREEN, "#e4f0e7", 1.6)
         v.text(W, -r * D.CELL, "pick", 11, GREEN, dy=4)
-    for x in (-D.CELL / 2, W + D.CELL / 2):
-        for y in (-D.CELL / 2, -H + D.CELL / 2):
-            v.rect((x - 30, x + 30), (y - 30, y + 30), fill="#fff", stroke=GRAY, stroke_dasharray="4 3")
-            v.rect((x - 20, x + 20), (y - 20, y + 20), fill=INK, stroke="none")
-    v.across(-mx, W + mx, my + 62, my, f"{D.BOARD[0]:g} (4 ft)")
+    m = D.MARKER / 2
+    for x in (D.CELL / 2, W - D.CELL / 2):
+        for y in (D.CORNER_MARKERS_OUT, -H - D.CORNER_MARKERS_OUT):
+            v.rect((x - m - 10, x + m + 10), (y - m - 10, y + m + 10), fill="#fff", stroke=GRAY, stroke_dasharray="4 3")
+            v.rect((x - m, x + m), (y - m, y + m), fill=INK, stroke="none")
+    v.across(-left, W + right, above + 62, above, f"{D.BOARD[0]:g}")
     for c in range(D.COLS):
-        v.text(c * D.CELL, my + 12, f"{mx + c * D.CELL:g}", 12, dy=-1)
+        v.text(c * D.CELL, above + 12, f"{left + c * D.CELL:g}", 12, dy=-1)
     for r in range(D.ROWS):
-        v.text(-mx - 10, -r * D.CELL, f"{my + r * D.CELL:g}", 12, anchor="end", dy=4)
-    v.upright(-H - my, my, W + mx + 28, W + mx, f"{D.BOARD[1]:g} (3 ft)")
-    v.text(W / 2, -H - my, f"Numbers along the edges: middle of each {D.TAPE:g} mm tape line, in mm from the board's "
+        v.text(-left - 10, -r * D.CELL, f"{above + r * D.CELL:g}", 12, anchor="end", dy=4)
+    v.upright(-H - below, above, W + right + 28, W + right, f"{D.BOARD[1]:g}")
+    middle = (right + left + W) / 2 - left
+    v.text(middle, -H - below, f"Numbers along the edges: middle of each {D.TAPE:g} mm tape line, in mm from the board's "
            f"top left corner. Lines are {D.CELL:g} mm apart.", 13, dy=34)
-    v.text(W / 2, -H - my, f"Tape runs {tail:g} mm past the outer crossings. Black squares: camera markers 40 to 43, "
-           "80 mm outside the outer columns.", 13, GRAY, dy=54)
+    v.text(middle, -H - below, f"Tape runs {tail:g} mm past the outer crossings. Black squares: camera markers 40 to 43, "
+           f"{D.CORNER_MARKERS_OUT:g} mm outside rows 0 and {D.ROWS - 1}, halfway between two columns.", 13, GRAY, dy=54)
     return svg(page, w, h, "Scale plan of the board: tape lines, pods, robot docks, pick spots and camera markers")
 
 

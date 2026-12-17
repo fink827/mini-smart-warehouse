@@ -3,8 +3,9 @@
     python3 -m hardware.prints      # writes hardware/prints/*.stl
 
 lift-plate.stl    the robot's lift plate, without its servo slot and guide sleeves
-pod-base.stl      the bottom of a pod with its recess and legs, lying upside down
-motor-cradle.stl  holds both motors end to end; a zip tie on each side keeps them in"""
+pod-guide.stl     glued under a pod's lowest shelf: the plate's slopes push it, and the pod, to the middle
+motor-cradle.stl  holds both motors end to end; a zip tie on each side keeps them in. Don't print it before
+                  measuring the motors: their length with the encoder isn't known yet"""
 import math
 import struct
 from pathlib import Path
@@ -38,6 +39,16 @@ def skin(rings):
     return out
 
 
+def frame(rings):
+    """A closed solid with a hole: walls from each outline to the next, and from the last to the first."""
+    out, n = [], len(rings[0])
+    for a, b in zip(rings, rings[1:] + rings[:1]):
+        for i in range(n):
+            j = (i + 1) % n
+            out += [(a[i], a[j], b[j]), (a[i], b[j], b[i])]
+    return out
+
+
 def prism(points, z0, z1):
     if sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(points, points[1:] + points[:1])) < 0:
         points = points[::-1]
@@ -53,12 +64,11 @@ def lift_plate():
                   ring(D.PLATE_TOP_SIDE, 2, D.PLATE_RIM + D.BEVEL_HEIGHT)])]
 
 
-def pod_base():
-    """Upside down, so the recess and the legs point up."""
-    thick, play = D.BEVEL_HEIGHT + 3, 2 * D.PLATE_PLAY
-    body = skin([ring(D.POD_SIDE, D.POD_CORNER, 0), ring(D.POD_SIDE, D.POD_CORNER, thick),
-                 ring(D.PLATE_SIDE + play, D.PLATE_CORNER, thick), ring(D.PLATE_TOP_SIDE + play, 2, thick - D.BEVEL_HEIGHT)])
-    return [body] + [prism(points, thick - BITE, thick + D.POD_CLEARANCE) for points, _ in D.leg_shapes()]
+def pod_guide():
+    """Upside down: the side that gets glued to the shelf lies on the printer."""
+    play, high = 2 * D.PLATE_PLAY, D.BEVEL_HEIGHT
+    return [frame([ring(D.GUIDE_SIDE, D.PLATE_CORNER + 2, 0), ring(D.GUIDE_SIDE, D.PLATE_CORNER + 2, high),
+                   ring(D.PLATE_SIDE + play, D.PLATE_CORNER, high), ring(D.PLATE_TOP_SIDE + play, 2, 0)])]
 
 
 def motor_cradle():
@@ -82,7 +92,7 @@ def motor_cradle():
     return parts
 
 
-PIECES = {"lift-plate": lift_plate, "pod-base": pod_base, "motor-cradle": motor_cradle}
+PIECES = {"lift-plate": lift_plate, "pod-guide": pod_guide, "motor-cradle": motor_cradle}
 
 
 def stl(solids):

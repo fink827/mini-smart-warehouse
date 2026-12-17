@@ -3,22 +3,24 @@
     python3 -m camera.markers        # writes docs/markers.pdf
 
 All markers are 40 mm ArUco markers from the 4x4_50 set:
-    40 to 43   on the board, half a cell outside the grid, halfway between two rows
+    40 to 43   on the board, above row 0 and below row 5, halfway between two columns
     0 to 5     on top of robots 0 to 5, centred above the wheel axle, "front" towards the front
     10 to 25   on top of the pods, because a pod hides the robot that carries it
 """
 import argparse
 from pathlib import Path
 
+from hardware import config as H
 from warehouse import config as C
 from warehouse.layout import PODS
 
-SIZE_MM = 40
+SIZE_MM = H.MARKER
 BITS = 6                # a 4x4 marker and its black border
 ROBOTS = {i: i for i in range(6)}                                   # marker id -> robot
 POD_IDS = {10 + i: pod for i, pod in enumerate(sorted(PODS))}       # marker id -> pod
 # marker id -> (name, centre in cells). In the order in which you'd walk round the board.
-_LEFT, _RIGHT, _TOP, _BOTTOM = -0.5, C.GRID_COLS - 0.5, 0.5, C.GRID_ROWS - 1.5
+_OUT = H.CORNER_MARKERS_OUT / H.CELL
+_LEFT, _RIGHT, _TOP, _BOTTOM = 0.5, C.GRID_COLS - 1.5, -_OUT, C.GRID_ROWS - 1 + _OUT
 CORNERS = {40: ("top left", (_LEFT, _TOP)), 41: ("top right", (_RIGHT, _TOP)),
            42: ("bottom right", (_RIGHT, _BOTTOM)), 43: ("bottom left", (_LEFT, _BOTTOM))}
 
