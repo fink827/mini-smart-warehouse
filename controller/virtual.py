@@ -4,6 +4,7 @@ A virtual robot knows only what a real one would: turn, follow the line, lift. I
 out where it ends up from its own turns, and that log (not the controller's opinion) is
 what warehouse/validate.py gets to judge. They can be slow, get stuck, and lose Wi-Fi.
 """
+import math
 import random
 from collections import namedtuple
 
@@ -215,19 +216,22 @@ class Job:
 
     def __init__(self, start, act=None, shelf=None, prepared=0.0):
         self.start, self.act, self.shelf, self.prepared = start, act, shelf, prepared
+        self.extra = 0.0            # seconds for items that joined since it began
+        self.run = 0                # how often it was timed from the start; only the last one counts
 
 
 class VirtualPicker:
     """A person at the packing station who works at config.py's pace, more or less.
 
-    One thing at a time: pods first, the station shelf when no pod is waiting. Whatever was
-    started gets finished. With `early_setup` a picker with nothing to do gets ready for the
+    One thing at a time: a waiting pod, or the station shelf if no pod is waiting or if an order
+    for the shelf is older than the pod's oldest. Whatever was started gets finished. With `early_setup` a picker with nothing to do gets ready for the
     next pod (see Desk: "up next"), which saves up to SETUP_SECONDS once it arrives."""
 
     def __init__(self, clock, noise=NO_NOISE, seed=1, early_setup=True):
         self.clock, self.noise, self.early_setup = clock, noise, early_setup
         self.rng = random.Random(f"picker/{seed}")
         self.server = None
+        self.at = None              # (x, y) of the pick spot used last
         self.docked = []            # pick actions of pods that are waiting
         self.job = None
         self.free_since = clock.now()
@@ -246,29 +250,59 @@ class VirtualPicker:
         self.docked.append(act)
         self.work()
 
+    def more(self, act, units):
+        """`units` more items are wanted from a pod that is already at the station."""
+        if self.job and self.job.act is act:
+            self.job.extra += self.noise.stretch(self.rng, C.PICK_SECONDS_PER_UNIT * units)
+
     def work(self):
         """Begin the next job, if there is one and the picker is free."""
         if self.job:
             return
         now = self.clock.now()
-        if self.docked:
+        if self.docked and not self._shelf_first(self.docked[0]):
             ready = min(C.SETUP_SECONDS, C.PICK_SECONDS_BASE, now - self.free_since) if self.early_setup else 0.0
-            self.job = Job(now, act=self.docked.pop(0), prepared=ready)
+            act = self.docked.pop(0)
+            self.job = Job(now, act=act, prepared=ready - self._reach(act, now))
         elif self.server.ctl.shelf_queue:
             self.job = Job(now, shelf=self.server.ctl.start_shelf())
         else:
             return
         self._begin(self.job)
 
+    def _shelf_first(self, act):
+        """Has an order waited for the shelf longer than any has for this pod? Otherwise the
+        shelf never gets its turn when the next pod is always there already."""
+        queue, orders = self.server.ctl.shelf_queue, self.server.ctl.orders
+        return bool(queue) and (orders[queue[0][0]]["arrive"]
+                                < min(orders[oid]["arrive"] for oid, _, _ in act.trip.lines))
+
+    def _reach(self, act, now):
+        """Seconds to get to this pod from the one before, if they stand at different spots."""
+        spot = F.node_xy(act.a)
+        cells, self.at = math.dist(self.at or spot, spot), spot
+        free = now - self.free_since if self.early_setup else 0.0
+        return max(0.0, C.REACH_SECONDS_PER_CELL * cells - free)
+
     def _begin(self, job):
-        self.clock.call_later(self.seconds(job), self._finish, job)
+        job.run += 1
+        self.clock.call_later(self.seconds(job), self._press, job, job.run)
+
+    def _press(self, job, run):
+        if run != job.run:
+            return
+        if job.extra:
+            extra, job.extra = job.extra, 0.0
+            self.clock.call_later(extra, self._press, job, run)
+        else:
+            self._finish(job)
 
     def _finish(self, job):
         now = self.clock.now()
         self.job, self.free_since = None, now
         if job.act:
             self.last = {"seconds": now - job.start, "prepared": job.prepared}
-            self.log.append(Did(job.act.rid, "pick", PICK, PICK, job.start, now, None))
+            self.log.append(Did(job.act.rid, "pick", job.act.a, job.act.a, job.start, now, None))
             self.server.picked(job.act.rid)
         else:
             self.log.append(Did(None, "shelf", None, None, job.start, now, None))

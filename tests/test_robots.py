@@ -58,16 +58,17 @@ class FloorCase(unittest.TestCase):
         self.addCleanup(F.set_station, "aisle")
         self.clock, self.events = SimClock(), []
 
-    def make_server(self, n_robots=2):
+    def make_server(self, n_robots=2, **options):
         self.picker = VirtualPicker(self.clock)
         self.slot = get_slotting("abc", 1)
         self.server = self.picker.server = FleetServer(
-            self.slot, n_robots, self.clock, self.picker, lambda kind, info: self.events.append((kind, info)))
+            self.slot, n_robots, self.clock, self.picker, lambda kind, info: self.events.append((kind, info)),
+            **options)
         return self.server
 
-    def make_floor(self, n_robots=2):
+    def make_floor(self, n_robots=2, **options):
         """A server with perfect virtual robots connected to it."""
-        self.make_server(n_robots)
+        self.make_server(n_robots, **options)
         self.net = MemoryNetwork(self.clock, self.server)
         self.robots = [VirtualRobot(r, node, self.clock, self.net.connect) for r, node in enumerate(docks(n_robots))]
         for robot in self.robots:
@@ -117,7 +118,7 @@ class Server(FloorCase):
         self.assertEqual(kinds, ["welcome", "go", "act", "act", "act"])
 
     def test_moves_say_whether_the_lift_is_up(self):
-        server = self.make_server(1)
+        server = self.make_server(1, station="aisle")
         wire = Wire(server)
         wire.say("hello", robot=0, session=None, done=-1, err=None)
         self.order("B4")
@@ -206,9 +207,9 @@ class Trouble(FloorCase):
         for robot in self.robots:
             self.assertEqual(robot.node, self.server.ctl.here[robot.rid])
 
-    def start_trip(self, pod="B4"):
+    def start_trip(self, pod="B4", **options):
         """Order something and wait until robot `r` is between two nodes on its way."""
-        self.make_floor()
+        self.make_floor(**options)
         self.order(pod)
         self.wait_for(lambda: any(r.moving for r in self.robots))
         robot = next(r for r in self.robots if r.moving)
@@ -300,9 +301,9 @@ class Trouble(FloorCase):
         self.assertEqual(len(robot.log), finished)
 
     def test_other_robot_works_on_until_it_meets_the_faulty_one(self):
-        """The faulty robot keeps its turn at packing, so the other one can fetch its pod
-        but then waits for it. Once that's fixed, both trips finish."""
-        robot = self.start_trip("A1")
+        """With one pick point the faulty robot keeps its turn there, so the other one can fetch
+        its pod but then waits for it. Once that's fixed, both trips finish."""
+        robot = self.start_trip("A1", station="aisle")
         robot.restart()
         self.order("D4")
         self.wait(120)
@@ -312,6 +313,15 @@ class Trouble(FloorCase):
         self.server.resume(robot.rid)
         self.finish()
         self.assertEqual([t.robot for t in self.server.ctl.trips], [robot.rid, other.rid])
+
+    def test_several_pick_spots_let_the_other_robot_pass_the_faulty_one(self):
+        robot = self.start_trip("A1")
+        robot.restart()
+        self.order("D4")
+        self.wait(120)
+        self.assertEqual([t.pod for t in self.server.ctl.trips], ["D4"])
+        self.server.resume(robot.rid)
+        self.finish()
 
     def test_pod_waits_for_the_offline_robot_parked_under_it(self):
         self.make_floor()

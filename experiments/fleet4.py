@@ -2,7 +2,8 @@
 once orders arrive over time?
 
 Factors (4 robots, Poisson arrivals, paired replications):
-    layout + slotting: aisle station + ABC, aisle station + spread:3, bay station + ABC
+    layout + slotting: aisle station + ABC, aisle station + spread:3, bay station + ABC,
+                       column station + ABC
     release:           none, pool
     rate:              180-420 orders/hr
 
@@ -20,7 +21,7 @@ from warehouse.twin import run_stream
 from experiments.slotting import ci
 from experiments.streaming import load_raw
 
-LAYOUTS = [("aisle", "abc"), ("aisle", "spread:3"), ("bay", "abc")]
+LAYOUTS = [("aisle", "abc"), ("aisle", "spread:3"), ("bay", "abc"), ("column", "abc")]
 RELEASES = ["none", "pool"]
 RATES = [180, 240, 300, 360, 420]
 PATH = "results/fleet4_raw.csv"
@@ -87,7 +88,7 @@ def main():
             for row in summary:
                 if (row["station"], row["slotting"], row["release"]) == (st, sl, rel):
                     row["stable_cap"], row["sla_cap"] = stable_to, sla_to
-            print(f"  {rel:<5} {st:<5} {sl:<9} stable to {stable_to}/hr, p95<=5 min to {sla_to}/hr | mean response: "
+            print(f"  {rel:<5} {st:<6} {sl:<9} stable to {stable_to}/hr, p95<=5 min to {sla_to}/hr | mean response: "
                   + " ".join(line))
 
     print("\nPaired difference in mean response time vs aisle + ABC (negative = faster), 95% CI:")
@@ -103,7 +104,7 @@ def main():
                 for row in summary:
                     if (row["station"], row["slotting"], row["release"], row["rate_per_hr"]) == (st, sl, rel, rate):
                         row["diff_vs_base"], row["diff_ci"] = d
-            print(f"  {rel:<5} {st:<5} {sl:<9} " + ", ".join(parts))
+            print(f"  {rel:<5} {st:<6} {sl:<9} " + ", ".join(parts))
     keys = sorted({k for r in summary for k in r}, key=lambda k: list(summary[0]).index(k) if k in summary[0] else 99)
     with open("results/fleet4_summary.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=keys); w.writeheader(); w.writerows(summary)

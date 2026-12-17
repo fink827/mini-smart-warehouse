@@ -25,12 +25,12 @@ struct Config {
   float black_us = 1800.0f;          // reading above the tape
 
   // ---- Driving ----
-  float speed_mm_s = 120.0f;         // between intersections
+  float speed_mm_s = 250.0f;         // between intersections
   float creep_mm_s = 25.0f;          // slowest speed when pulling up to a node
-  float accel_mm_s2 = 300.0f;
-  float turn_rad_s = 2.2f;
+  float accel_mm_s2 = 600.0f;
+  float turn_rad_s = 3.5f;
   float turn_creep_rad_s = 0.35f;
-  float turn_accel_rad_s2 = 8.0f;
+  float turn_accel_rad_s2 = 15.0f;
 
   // Line following: steering in radians per mm driven, for a line `e` mm to the left
   float line_kp = 0.004f;
@@ -43,8 +43,8 @@ struct Config {
   float max_power = 0.8f;
 
   // ---- Lift ----
-  float lift_s = 1.2f;               // time to raise or lower a pod smoothly
-  float lift_settle_s = 0.3f;
+  float lift_s = 0.6f;               // time to raise or lower a pod smoothly
+  float lift_settle_s = 0.2f;
 
   // ---- When something is wrong ----
   float failsafe_s = 2.0f;           // silence from the Mac before stopping

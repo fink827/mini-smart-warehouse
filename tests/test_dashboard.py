@@ -93,9 +93,11 @@ class Desks(DeskCase):
         self.assertEqual((pick["pod"], pick["units"], pick["seconds"]), ("B4", 4, 60))
         self.assertEqual(pick["items"], [{"sku": a, "bin": 1, "units": 3, "orders": [[0, 2], [1, 1]]},
                                          {"sku": b, "bin": 3, "units": 1, "orders": [[1, 1]]}])
-        self.do("picked", robot=pick["robot"], trip=pick["trip"])
+        with self.assertRaises(ValueError):         # clicked just when the 4th item was added
+            self.do("picked", robot=pick["robot"], trip=pick["trip"], units=3)
+        self.do("picked", robot=pick["robot"], trip=pick["trip"], units=4)
         with self.assertRaises(ValueError):         # a double click does nothing
-            self.do("picked", robot=pick["robot"], trip=pick["trip"])
+            self.do("picked", robot=pick["robot"], trip=pick["trip"], units=4)
         snap = self.desk.snapshot()
         self.assertEqual((snap["picks"], snap["orders"], snap["kpi"]["done"]), ([], [], 2))
         self.assertEqual(snap["kpi"]["lines_per_trip"], 3)
@@ -111,6 +113,19 @@ class Desks(DeskCase):
         self.do("auto", on=True)
         self.wait_for(self.server.ctl.finished)
 
+    def test_switching_automatic_picking_off_and_on_does_not_cut_a_pick_short(self):
+        self.do("order", lines=[[self.item("B4"), 1]])
+        self.do("start")
+        self.do("auto", on=True)
+        self.wait_for(lambda: self.picker.job)
+        self.do("auto", on=False)
+        self.do("order", lines=[[self.item("B4"), 20]])
+        self.do("auto", on=True)
+        self.do("auto", on=True)
+        start = self.clock.now()
+        self.wait_for(self.server.ctl.finished)
+        self.assertGreaterEqual(self.clock.now() - start, 21 * C.PICK_SECONDS_PER_UNIT)
+
     def test_map_follows_the_robots(self):
         self.do("order", lines=[[self.item("A1"), 1]])
         self.do("start")
@@ -124,7 +139,8 @@ class Desks(DeskCase):
                 jumps.append(max(abs(r["x"] - last[r["id"]][0]), abs(r["y"] - last[r["id"]][1])))
                 last[r["id"]] = r["x"], r["y"]
             carried |= {p for p, info in snap["pods"].items() if info["robot"] is not None}
-        self.assertLess(max(jumps), 0.35)           # cells per 0.2 s: it glides, it doesn't jump
+        # It glides, it doesn't jump: at most twice what a robot drives in 0.2 s.
+        self.assertLess(max(jumps), 0.4 / C.SECONDS_PER_CELL + 0.01)
         self.assertEqual(carried, {"A1"})
         self.assertEqual([last[r.rid] for r in self.robots], [r.node for r in self.robots])
 

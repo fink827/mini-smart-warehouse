@@ -9,8 +9,11 @@ and the controller calls
     on_event(kind, info)   for logs and screens
 
 Dispatching follows twin.py's "pool" policy: one robot per pod, and new order lines
-join a trip to the same pod that is still waiting for a robot. It also pools LATE:
-lines can join a trip that is already driving, until its pick starts.
+join a trip to the same pod that is still waiting for a robot. It goes further in two ways:
+  * Late pooling: lines can also join a trip that is already driving, and (pick_pooling)
+    one that is being picked, until the picker is finished with the pod.
+  * When trips are waiting for a robot, the one that completes the most orders per second
+    of robot time goes first, see _ranked(). rule="fifo" takes the oldest instead.
 
 Items slotted on the station shelf (orders.SHELF) never need a robot. They wait in
 `shelf_queue` until the picker has no pod to pick from and asks for them with start_shelf().
@@ -18,7 +21,7 @@ Items slotted on the station shelf (orders.SHELF) never need a robot. They wait 
 import math
 
 from warehouse import config as C, fleet as F
-from warehouse.layout import PODS, PICK
+from warehouse.layout import PODS
 from warehouse.orders import SHELF
 from warehouse.twin import docks
 from .adg import Graph
@@ -55,13 +58,15 @@ class ShelfPick:
 
 
 class Controller:
-    def __init__(self, slotting, n_robots, clock, send, on_event=None, station="aisle",
+    def __init__(self, slotting, n_robots, clock, send, on_event=None, station="column",
                  lookahead=3, late_pooling=True, record=False, real_turns=True,
-                 shelf_ready=None):
+                 shelf_ready=None, pick_pooling=True, rule="value", aging=20.0, more=None):
         F.set_station(station)      # fleet.py keeps the layout globally: one controller at a time
         self.slotting, self.n_robots, self.clock, self.send = slotting, n_robots, clock, send
         self.on_event = on_event or (lambda kind, info: None)
         self.station, self.late_pooling, self.real_turns = station, late_pooling, real_turns
+        self.pick_pooling, self.rule, self.aging = pick_pooling, rule, aging
+        self.more = more or (lambda act, units: None)   # called when items join a pod that is being picked
         self.res = F.Reservations()
         self.graph = Graph(lookahead)
         self.orders = {}            # order id -> dict
@@ -108,6 +113,11 @@ class Controller:
             trip.lines += plines
             if trip.robot is not None:
                 trip.late_lines += len(plines)
+            if trip.pick_start is not None:
+                act = self.graph.todo[trip.robot][0]
+                act.units = trip.units
+                self.on_event("pick_more", {"trip": trip.id, "robot": trip.robot, "pod": pod, "lines": list(plines)})
+                self.more(act, sum(u for _, _, u in plines))
         if on_shelf:
             self.shelf_queue += on_shelf
             self.shelf_ready()
@@ -117,7 +127,8 @@ class Controller:
     def _trip_for(self, pod):
         """The trip new lines for `pod` should join, created if there isn't one."""
         trip = self.active.get(pod)
-        if self.late_pooling and trip is not None and trip.pick_start is None:
+        if self.late_pooling and trip is not None and (trip.pick_start is None or
+                                                       self.pick_pooling and trip.pick_end is None):
             return trip
         for trip in self.queue:
             if trip.pod == pod:
@@ -147,7 +158,7 @@ class Controller:
                 self.send(rid, act)
 
     def _dispatch(self):
-        for trip in list(self.queue):
+        for trip in self._ranked():
             free = self.idle & self.available
             if not free:
                 return
@@ -166,6 +177,27 @@ class Controller:
                 self._retrying = True
                 self.clock.call_later(RETRY_SECONDS, self._retry)
 
+    def _ranked(self):
+        """Waiting trips, in the order in which they should get a robot: most orders completed
+        per second of work first. An order that also needs other pods counts half. A trip's
+        value doubles after waiting `aging` seconds, triples after twice that, and so on, so
+        that none waits forever."""
+        if self.rule == "fifo" or len(self.queue) < 2:
+            return list(self.queue)
+        now, free = self.clock.now(), self.idle & self.available
+        if not free:
+            return []
+        home = F.lower_bound(frozenset(F.SPOTS), True)
+
+        def score(trip):
+            node = PODS[trip.pod]
+            dist = F.lower_bound(node, False)
+            ticks = (min(dist[self.here[r]] for r in free) + F.LIFT + 2 * home[node]
+                     + F.pick_ticks(trip.units) + F.LOWER)
+            worth = sum(1.0 if self.orders[o]["open"] == 1 else 0.5 for o in trip.orders)
+            return worth * (1 + (now - trip.created) / self.aging) / ticks
+        return sorted(self.queue, key=lambda t: (-score(t), t.id))
+
     def _retry(self):
         self._retrying = False
         self._advance()
@@ -178,7 +210,7 @@ class Controller:
         self.res.release(rid)
         steps = F.plan(self.res, rid, self.here[rid], t0, [
             F.Leg(node, False, F.LIFT, "lift"),
-            F.Leg(PICK, True, F.pick_ticks(trip.units), "pick"),
+            F.Leg(frozenset(F.SPOTS), True, F.pick_ticks(trip.units), "pick"),
             F.Leg(node, True, F.LOWER, "lower")],
             heading=self.graph.heading[rid] if self.real_turns else None)
         if steps is None:
@@ -199,7 +231,7 @@ class Controller:
 
     # ------------------------------------------------------------ progress
     def _start_pick(self, act):
-        """The robot is at the station: from here on the trip's lines are fixed."""
+        """The robot is at the station and the picker gets its pod."""
         trip = act.trip
         trip.pick_start = self.clock.now()
         act.units = trip.units

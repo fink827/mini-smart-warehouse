@@ -8,6 +8,7 @@ Every case sees the same orders at the same times. Response time is from an orde
 to its last item being picked; the first tenth of the orders is left out (warm-up).
 """
 import argparse
+import os
 import statistics
 from concurrent.futures import ProcessPoolExecutor
 from itertools import product
@@ -34,9 +35,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--seeds", type=int, default=12, choices=sorted(T95))
     ap.add_argument("--orders", type=int, default=600)
+    ap.add_argument("--workers", type=int, default=os.cpu_count())
     a = ap.parse_args()
     jobs = list(product(LOADS, CASES, range(1, a.seeds + 1), [a.orders]))
-    with ProcessPoolExecutor() as pool:
+    with ProcessPoolExecutor(a.workers) as pool:
         out = dict(zip(((j[0], j[1][0], j[2]) for j in jobs), pool.map(one, jobs)))
     for load in LOADS:
         print(f"\n{load[0]} robots, {load[1]} orders/hr: average response, change (95% CI), 95th percentile, "

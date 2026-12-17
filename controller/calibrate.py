@@ -12,6 +12,8 @@ What the planner's numbers mean on a robot that has to brake before a turn:
     SECONDS_PER_CELL   one cell at full speed, without stopping at either end
     TURN_SECONDS       everything a 90-degree turn adds to that: braking, turning, speeding up
     UTURN_SECONDS      the same for turning around
+    LIFT_SECONDS       lifting, and speeding up afterwards (which takes as long as braking)
+    LOWER_SECONDS      lowering, and braking before it and before the pick
 Picking times come from the "Picked" button, as logged by controller.live in logs/.
 """
 import argparse
@@ -46,8 +48,10 @@ Timed = namedtuple("Timed", "op turn cells rolled_in rolled_out seconds")
 
 # ---------------------------------------------------------------- the course
 def _lap(clockwise):
-    """Nodes from the pod's home all the way round and back, through the pick point."""
-    down_6 = [(6, r) for r in range(3)] + [PICK] + [(6, r) for r in range(3, 6)]
+    """Nodes from the pod's home all the way round and back, past the packing station."""
+    down_6 = [(6, r) for r in range(6)]
+    if F.STATION == "aisle":
+        down_6.insert(3, PICK)
     loop = ([(0, 3), (0, 2), (0, 1)] + [(c, 0) for c in range(6)] + down_6
             + [(c, 5) for c in range(5, -1, -1)] + [(0, 4), (0, 3)])
     shuttle = [(0, 2), (0, 1), (0, 2), (0, 3), (0, 4), (0, 3)]      # turn around, twice
@@ -57,10 +61,10 @@ def _lap(clockwise):
 class Course:
     """Feeds robot 0 the course, a lap at a time, and times it. `timed` fills up."""
 
-    def __init__(self, clock, laps=4):
+    def __init__(self, clock, laps=4, station="column"):
         self.clock, self.laps_left = clock, laps
         self.timed, self.finished, self.trouble = [], False, None
-        self.server = FleetServer(get_slotting("abc", 1), 1, clock, None, self.on_event, station="aisle",
+        self.server = FleetServer(get_slotting("abc", 1), 1, clock, None, self.on_event, station=station,
                                   lookahead=5)
         self._last = None               # (when the last action finished, did it end rolling?)
         self._ops = {}                  # seq -> (op, turn, cells, rolls_out)
@@ -131,13 +135,16 @@ def estimate(timed):
     cell = median("driving straight", (x.seconds for x in full if x.rolled_in and x.rolled_out))
     brake = median("stopping", (x.seconds - cell for x in full if x.rolled_in and not x.rolled_out))
 
+
     def turn(angle):
         return brake + median(f"{angle}-degree turns", (
             x.seconds - cell - (0 if x.rolled_out else brake) for x in full if abs(x.turn) == angle))
-    half = median("the pick point", (x.seconds for x in timed if x.cells == 0.5 and x.rolled_in and x.rolled_out))
+    half = None                     # only the aisle station has its pick point between two rows
+    if any(x.cells == 0.5 for x in timed):
+        half = median("the pick point", (x.seconds for x in timed if x.cells == 0.5 and x.rolled_in and x.rolled_out))
     return {"SECONDS_PER_CELL": cell, "TURN_SECONDS": turn(90), "UTURN_SECONDS": turn(180),
-            "LIFT_SECONDS": median("lifting", (x.seconds for x in timed if x.op == "lift")),
-            "LOWER_SECONDS": median("lowering", (x.seconds for x in timed if x.op == "lower"))}, half
+            "LIFT_SECONDS": brake + median("lifting", (x.seconds for x in timed if x.op == "lift")),
+            "LOWER_SECONDS": 2 * brake + median("lowering", (x.seconds for x in timed if x.op == "lower"))}, half
 
 
 def picks_from_logs(folder):
@@ -211,9 +218,9 @@ def print_values(values):
 
 
 # ---------------------------------------------------------------- running it
-def drive_virtual(laps, seed=1):
+def drive_virtual(laps, seed=1, station="column"):
     clock = SimClock()
-    course = Course(clock, laps)
+    course = Course(clock, laps, station)
     noise = Noise(spread=0.05, stall_chance=0.01)
     net = MemoryNetwork(clock, course.server, noise, seed)
     net.connect(VirtualRobot(0, docks(1)[0], clock, net.connect, noise, seed))
@@ -224,7 +231,7 @@ def drive_virtual(laps, seed=1):
     return course.timed
 
 
-async def drive_real(laps, port, host="0.0.0.0", say=print, on_ready=None, speed=1.0):
+async def drive_real(laps, port, host="0.0.0.0", say=print, on_ready=None, speed=1.0, station="column"):
     clock = LiveClock(speed)        # speed: for tests with virtual robots
     crashed = asyncio.get_running_loop().create_future()
 
@@ -232,7 +239,7 @@ async def drive_real(laps, port, host="0.0.0.0", say=print, on_ready=None, speed
         if not crashed.done():
             crashed.set_exception(context.get("exception") or RuntimeError(context["message"]))
     asyncio.get_running_loop().set_exception_handler(on_crash)
-    course = Course(clock, laps)
+    course = Course(clock, laps, station)
     net = TcpNetwork(course.server)
     await net.listen(host, port)
     say(f"waiting for robot 0 on port {net.port} ...")
@@ -258,19 +265,21 @@ def main():
     ap.add_argument("--picks-only", action="store_true", help="only picking times, from logs/")
     ap.add_argument("--laps", type=int, default=4)
     ap.add_argument("--port", type=int, default=P.PORT)
+    ap.add_argument("--station", choices=F.LAYOUTS, default="column",
+                    help="aisle: the board has a mark across the tape between rows 2 and 3 of column 6")
     a = ap.parse_args()
-    if a.laps < 2:
-        ap.error("--laps must be at least 2")
+    if a.laps < 3:
+        ap.error("--laps must be at least 3: it takes 3 lifts to see whether they agree")
     values = {}
     try:
         if not a.picks_only:
             if a.virtual:
-                timed = drive_virtual(a.laps)
+                timed = drive_virtual(a.laps, station=a.station)
             else:
                 print(f"1. Take every robot except robot 0 off the board. Pod {POD} must be in its place.\n"
                       f"2. Put robot 0 on its dock, column 1, row 5, facing into the board.")
                 input("3. Press Enter. The robot starts as soon as it connects. ")
-                course = asyncio.run(drive_real(a.laps, a.port))
+                course = asyncio.run(drive_real(a.laps, a.port, station=a.station))
                 if course.trouble:
                     print(f"\nThe robot needs help: {course.trouble}. Nothing was changed. "
                           "Put it back on its dock and the pod in its place, then start again.")
@@ -278,7 +287,7 @@ def main():
                 timed = course.timed
             values, half = estimate(timed)
             print(f"\n{len(timed)} actions timed")
-            if abs(2 * half / values["SECONDS_PER_CELL"] - 1) > 0.1:
+            if half and abs(2 * half / values["SECONDS_PER_CELL"] - 1) > 0.1:
                 print(f"Note: the two halves around the pick point take {2 * half:.2f} s together, not "
                       f"{values['SECONDS_PER_CELL']:.2f} s like other cells. Is the mark in the middle?")
         if not a.virtual:

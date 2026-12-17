@@ -18,6 +18,7 @@ import sys
 import time
 import webbrowser
 
+from warehouse.fleet import LAYOUTS
 from warehouse.orders import MAX_ON_SHELF, slot_with_shelf
 from warehouse.twin import docks
 from . import protocol as P
@@ -44,6 +45,8 @@ def describe(kind, info):
     if kind == "pick_start":
         return f"robot {rid} is at packing with pod {info['pod']}: " + ", ".join(
             f"{u}x {s} (order {o})" for o, s, u in info["lines"])
+    if kind == "pick_more":
+        return f"also from pod {info['pod']}: " + ", ".join(f"{u}x {s} (order {o})" for o, s, u in info["lines"])
     if kind == "shelf_start":
         return "picking from the shelf: " + ", ".join(f"{u}x {s} (order {o})" for o, s, u in info["lines"])
     if kind == "order_done":
@@ -62,7 +65,7 @@ def describe(kind, info):
     return None
 
 
-async def run(n_robots=2, n_orders=20, rate_per_hr=200, seed=1, speed=1.0, station="aisle",
+async def run(n_robots=2, n_orders=20, rate_per_hr=200, seed=1, speed=1.0, station="column",
               virtual=True, noise=None, host="127.0.0.1", port=P.PORT, say=print, web_port=None, on_ready=None,
               log_dir=None, shelf=0, camera=None, push=None):
     """Run until `n_orders` are finished (None: forever). With virtual robots, returns what
@@ -160,7 +163,8 @@ def main():
     ap.add_argument("--orders", type=int, default=20, help="number of orders, without the dashboard")
     ap.add_argument("--rate", type=float, default=200, help="orders per hour")
     ap.add_argument("--seed", type=int, default=1)
-    ap.add_argument("--station", choices=("aisle", "bay"), default="aisle")
+    ap.add_argument("--station", choices=LAYOUTS, default="column",
+                    help="where robots stand for picking, see warehouse/fleet.py")
     ap.add_argument("--shelf", type=int, default=0, choices=range(MAX_ON_SHELF + 1), metavar="N",
                     help=f"keep the N best sellers on a shelf at the station (0 to {MAX_ON_SHELF})")
     ap.add_argument("--speed", type=float, default=1, help="times faster than life, 1 to 10 (virtual robots only)")

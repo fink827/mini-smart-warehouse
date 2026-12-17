@@ -69,7 +69,7 @@ def results(server, robots, picker):
     }
 
 
-def run(n_robots=2, n_orders=300, rate_per_hr=200, seed=1, noise=None, station="aisle",
+def run(n_robots=2, n_orders=300, rate_per_hr=200, seed=1, noise=None, station="column",
         slotting="abc", shelf=0, early_setup=True, on_event=None, hook=None, orders=None, **controller_options):
     """Run until `n_orders` are picked and every pod is home. Raises Deadlock if that stops
     making progress. `shelf` best sellers are kept on a shelf at the station (then slotting is
@@ -128,7 +128,8 @@ def main():
     ap.add_argument("--orders", type=int, default=300)
     ap.add_argument("--rate", type=float, default=200, help="orders per hour")
     ap.add_argument("--seed", type=int, default=1)
-    ap.add_argument("--station", choices=("aisle", "bay"), default="aisle")
+    ap.add_argument("--station", choices=F.LAYOUTS, default="column",
+                    help="where robots stand for picking, see warehouse/fleet.py")
     ap.add_argument("--shelf", type=int, default=0, choices=range(MAX_ON_SHELF + 1), metavar="N",
                     help=f"keep the N best sellers on a shelf at the station (0 to {MAX_ON_SHELF})")
     ap.add_argument("--no-early-setup", action="store_true", help="the picker doesn't get ready for the next pod")

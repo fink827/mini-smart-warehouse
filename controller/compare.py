@@ -206,6 +206,10 @@ class Comparison:
         if faults or offline:
             out.append(f"Robots needed help {count(faults, 'time')} and lost their connection {count(offline, 'time')}. "
                        "The predictions have neither.")
+        if not self.about["virtual"]:
+            out.append("In config.py, lifting and lowering include the braking and starting around them, which the "
+                       "table counts as driving. So lift and lower look too long there and driving too short; "
+                       "the three together are what counts.")
         return out
 
 
