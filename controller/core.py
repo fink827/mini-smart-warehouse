@@ -57,11 +57,14 @@ class ShelfPick:
 class Controller:
     def __init__(self, slotting, n_robots, clock, send, on_event=None, station="aisle",
                  lookahead=3, late_pooling=True, record=False, real_turns=True,
-                 shelf_ready=None):
+                 shelf_ready=None, pick_pooling=False, turn_around=False, rule="fifo", aging=60.0, more=None):
         F.set_station(station)      # fleet.py keeps the layout globally: one controller at a time
         self.slotting, self.n_robots, self.clock, self.send = slotting, n_robots, clock, send
         self.on_event = on_event or (lambda kind, info: None)
         self.station, self.late_pooling, self.real_turns = station, late_pooling, real_turns
+        self.pick_pooling, self.turn_around, self.rule, self.aging = pick_pooling, turn_around, rule, aging
+        self.more = more or (lambda act, units: None)   # called when items join a pod that is being picked
+        self.turned = 0
         self.res = F.Reservations()
         self.graph = Graph(lookahead)
         self.orders = {}            # order id -> dict
@@ -108,6 +111,13 @@ class Controller:
             trip.lines += plines
             if trip.robot is not None:
                 trip.late_lines += len(plines)
+            if trip.pick_start is not None:
+                act = self.graph.todo[trip.robot][0]
+                act.units = trip.units
+                self.on_event("pick_more", {"trip": trip.id, "robot": trip.robot, "pod": pod, "lines": list(plines)})
+                self.more(act, sum(u for _, _, u in plines))
+            elif trip.robot is None and self.turn_around and pod in self.active:
+                self._turn_around(trip)
         if on_shelf:
             self.shelf_queue += on_shelf
             self.shelf_ready()
@@ -117,7 +127,8 @@ class Controller:
     def _trip_for(self, pod):
         """The trip new lines for `pod` should join, created if there isn't one."""
         trip = self.active.get(pod)
-        if self.late_pooling and trip is not None and trip.pick_start is None:
+        if self.late_pooling and trip is not None and (trip.pick_start is None or
+                                                       self.pick_pooling and trip.pick_end is None):
             return trip
         for trip in self.queue:
             if trip.pod == pod:
@@ -147,7 +158,7 @@ class Controller:
                 self.send(rid, act)
 
     def _dispatch(self):
-        for trip in list(self.queue):
+        for trip in self._ranked():
             free = self.idle & self.available
             if not free:
                 return
@@ -165,6 +176,62 @@ class Controller:
             elif not self._retrying:
                 self._retrying = True
                 self.clock.call_later(RETRY_SECONDS, self._retry)
+
+    def _ranked(self):
+        """Waiting trips, most urgent first."""
+        if self.rule == "fifo" or len(self.queue) < 2:
+            return list(self.queue)
+        now, free = self.clock.now(), self.idle & self.available
+        if not free:
+            return []
+        home = F.lower_bound(frozenset(F.SPOTS), True)
+
+        def score(trip):
+            node = PODS[trip.pod]
+            dist = F.lower_bound(node, False)
+            ticks = (min(dist[self.here[r]] for r in free) + F.LIFT + 2 * home[node]
+                     + F.pick_ticks(trip.units) + F.LOWER)
+            worth = sum(1.0 if self.orders[o]["open"] == 1 else 0.5 for o in trip.orders)
+            return worth * (1 + (now - trip.created) / self.aging) / ticks
+        return sorted(self.queue, key=lambda t: (-score(t), t.id))
+
+    def _turn_around(self, trip):
+        """`trip` is for a pod that is on its way home: bring it straight back, if it still can."""
+        old = self.active[trip.pod]
+        rid = old.robot
+        act, node, heading, up = self.graph.tail(rid)
+        if act is None or not up or rid not in self.available:
+            return False
+        t0 = max(math.ceil(self.clock.now() / F.TICK - 1e-9), self.graph.frontier, act.te)
+        rest = [a for a in self.graph.todo[rid] if a.seq > act.seq]
+        saved = {n: b[rid] for n, b in self.res.bits.items() if rid in b}
+        self.res.release(rid)
+        home = PODS[trip.pod]
+        steps = None
+        if self.res.free(node, act.te, t0 + 1, rid):
+            steps = F.plan(self.res, rid, node, t0, [
+                F.Leg(frozenset(F.SPOTS), True, F.pick_ticks(trip.units), "pick"),
+                F.Leg(home, True, F.LOWER, "lower")], heading=heading if self.real_turns else None)
+        for n, bits in saved.items():       # what it was already told to do stays booked
+            keep = bits & ((1 << max(0, act.te - self.res.start)) - 1)
+            if steps is None:
+                keep = bits
+            if keep:
+                self.res.bits[n][rid] = keep
+        if steps is None:
+            self.res.park_at(rid, home, rest[-1].te)
+            return False
+        self.res.book(rid, node, act.te, t0)
+        F.book_plan(self.res, rid, steps)
+        self.graph.cut(rid)
+        self.graph.add_plan(rid, steps, trip, up=True)
+        old.end = self.clock.now()
+        self.trips.append(old)
+        self.queue.remove(trip)
+        self.active[trip.pod], trip.robot = trip, rid
+        self.turned += 1
+        self.on_event("trip", {"trip": trip.id, "robot": rid, "pod": trip.pod})
+        return True
 
     def _retry(self):
         self._retrying = False

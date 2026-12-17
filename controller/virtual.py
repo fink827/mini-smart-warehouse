@@ -215,6 +215,7 @@ class Job:
 
     def __init__(self, start, act=None, shelf=None, prepared=0.0):
         self.start, self.act, self.shelf, self.prepared = start, act, shelf, prepared
+        self.extra = 0.0            # seconds for items that joined since it began
 
 
 class VirtualPicker:
@@ -228,6 +229,7 @@ class VirtualPicker:
         self.clock, self.noise, self.early_setup = clock, noise, early_setup
         self.rng = random.Random(f"picker/{seed}")
         self.server = None
+        self.at = None              # the pick spot used last
         self.docked = []            # pick actions of pods that are waiting
         self.job = None
         self.free_since = clock.now()
@@ -246,6 +248,11 @@ class VirtualPicker:
         self.docked.append(act)
         self.work()
 
+    def more(self, act, units):
+        """`units` more items are wanted from a pod that is already at the station."""
+        if self.job and self.job.act is act:
+            self.job.extra += self.noise.stretch(self.rng, C.PICK_SECONDS_PER_UNIT * units)
+
     def work(self):
         """Begin the next job, if there is one and the picker is free."""
         if self.job:
@@ -253,7 +260,11 @@ class VirtualPicker:
         now = self.clock.now()
         if self.docked:
             ready = min(C.SETUP_SECONDS, C.PICK_SECONDS_BASE, now - self.free_since) if self.early_setup else 0.0
-            self.job = Job(now, act=self.docked.pop(0), prepared=ready)
+            act = self.docked.pop(0)
+            (_, y0), (_, y1) = F.node_xy(self.at or act.a), F.node_xy(act.a)
+            reach = max(0.0, C.REACH_SECONDS_PER_CELL * abs(y1 - y0) - (now - self.free_since if self.early_setup else 0))
+            self.at = act.a
+            self.job = Job(now, act=act, prepared=ready - reach)
         elif self.server.ctl.shelf_queue:
             self.job = Job(now, shelf=self.server.ctl.start_shelf())
         else:
@@ -264,6 +275,10 @@ class VirtualPicker:
         self.clock.call_later(self.seconds(job), self._finish, job)
 
     def _finish(self, job):
+        if job.extra:
+            extra, job.extra = job.extra, 0.0
+            self.clock.call_later(extra, self._finish, job)
+            return
         now = self.clock.now()
         self.job, self.free_since = None, now
         if job.act:

@@ -33,7 +33,8 @@ class FleetServer:
         self.on_event = on_event or (lambda kind, info: None)
         # and picker.work() when there is something to take from the station shelf
         self.ctl = Controller(slotting, n_robots, clock, self._send, on_event=self.on_event,
-                              shelf_ready=lambda: self.picker.work(), **controller_options)
+                              shelf_ready=lambda: self.picker.work(),
+                              more=lambda act, units: self.picker.more(act, units), **controller_options)
         self.session = random.getrandbits(31)       # tells robots that the Mac was restarted
         self.conns = {}                             # link -> Connection
         self._accepted = 0                          # connections so far

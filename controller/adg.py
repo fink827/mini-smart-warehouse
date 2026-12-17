@@ -76,13 +76,49 @@ class Graph:
         self.last[rid] = Visit(rid, node, 0, None)
         self.visits[node].append(self.last[rid])
 
+    # ------------------------------------------------------------ changing plans
+    def tail(self, rid):
+        """Where a robot will be once it has done what it was already told to do:
+        (last such action or None, node, heading, carrying a pod)."""
+        kept = [a for a in self.todo[rid] if a.state != PLANNED]
+        if not kept:
+            return None, None, None, None
+        act = kept[-1]
+        heading = (act.heading + act.turn) % 360
+        return act, act.b, heading, act.op != "lower" and (act.up or act.op == "lift")
+
+    def cut(self, rid):
+        """Forget everything robot `rid` hasn't been told to do yet. The caller must add a new
+        plan right away: until then other robots may think it has left where it is."""
+        kept = [a for a in self.todo[rid] if a.state != PLANNED]
+        gone = self.todo[rid][len(kept):]
+        if not gone:
+            return
+        _, node, heading, _ = self.tail(rid)
+        for act in gone:
+            for dep in act.deps:
+                dep.blocks.remove(act)
+            for other in act.blocks:
+                other.deps.discard(act)
+        dropped = set(gone)
+        for at in {n for a in gone for n in (a.a, a.b)}:
+            self.visits[at] = [v for v in self.visits[at] if v.enter_action not in dropped]
+            for v in self.visits[at]:
+                if v.leave_action in dropped:
+                    v.leave, v.leave_action = INF, None
+                    self.last[rid] = v
+        if self.last[rid].node != node:
+            raise RuntimeError(f"robot {rid} should end at {node}, not {self.last[rid].node}")
+        self.todo[rid], self.heading[rid], self._seq[rid] = kept, heading, gone[0].seq
+
     # ------------------------------------------------------------ plans in
-    def add_plan(self, rid, steps, trip=None):
+    def add_plan(self, rid, steps, trip=None, up=False):
         """Turn a fleet.plan() result into actions and link them to other robots'."""
         if steps[0][3] < self.frontier:
             raise RuntimeError(f"plan for robot {rid} starts at tick {steps[0][3]}, before the "
                                f"released frontier {self.frontier}")
-        visit, new, actions, up = self.last[rid], [], [], False
+        visit, new, actions = self.last[rid], [], []
+        first_visit = visit
         if steps[0][1] != visit.node:
             raise RuntimeError(f"plan for robot {rid} starts at {steps[0][1]}, but it is at {visit.node}")
         for s in steps:
@@ -101,11 +137,23 @@ class Graph:
                 visit = Visit(rid, b, ts + s[6], act)   # s[6]: ticks spent turning before it leaves a
                 new.append(visit)
         self.last[rid] = visit
+        self._link_after(first_visit)
         for v in new:
             self._link(v)
             self.visits[v.node].append(v)
         self.todo[rid] += actions
         return actions
+
+    def _link_after(self, v):
+        """After cut(): robots that were going to follow this one must wait for its new way out."""
+        for node in (v.node,) + tuple(F.CLEARANCE.get(v.node, ())):
+            for w in self.visits[node]:
+                if w.rid != v.rid and w.enter_action is not None and w.enter >= v.leave:
+                    if w.enter_action not in v.leave_action.blocks:
+                        v.leave_action.blocks.append(w.enter_action)
+                        w.enter_action.deps.add(v.leave_action)
+                elif w.rid != v.rid and not w.leave <= v.enter and w.leave_action is not None and w.leave > v.enter:
+                    raise RuntimeError(f"plans overlap: robot {v.rid} stays at {v.node} while robot {w.rid} is at {w.node}")
 
     def _link(self, v):
         for node in (v.node,) + tuple(F.CLEARANCE.get(v.node, ())):

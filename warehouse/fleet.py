@@ -88,7 +88,8 @@ CLEARANCE = {}          # node -> nodes too close for a second robot at the same
 LAYOUTS = {"aisle": (PICK,), "bay": (PICK,), "two": ((6, 2), (6, 3)),
            "docks2": ((7, 2), (7, 3)), "docks3": ((7, 1), (7, 2), (7, 3)), "docks4": ((7, 1), (7, 2), (7, 3), (7, 4)),
            "loop2": ((7, 2), (7, 3)), "loop4": ((7, 1), (7, 2), (7, 3), (7, 4)),
-           "aisle4": ((6, 1), (6, 2), (6, 3), (6, 4))}
+           "aisle4": ((6, 1), (6, 2), (6, 3), (6, 4)), "aisle3": ((6, 2), (6, 3), (6, 4)), "aisle2": ((6, 1), (6, 4)),
+           "aisle6": tuple((6, r) for r in range(6))}
 PICKER = "picker"       # the person, who is booked like a node: one pod at a time
 
 
