@@ -40,7 +40,13 @@ Then start it normally and give it one move. If a wheel runs backwards, swap its
 
 ## Floor
 
-Run every tape line about 50 mm past the outermost crossings. The line sensor sits ahead of the wheels, so at the edge of the grid it otherwise has nothing to follow for the last few centimetres. In simulation this cuts the stopping error from 5.3 to 2.2 mm, and 99% of stops are within 0.8 degrees instead of 4.1.
+Run every tape line about 50 mm past the outermost crossings. The line sensor sits ahead of the wheels, so at the edge of the grid it otherwise has nothing to follow for the last few centimetres. In simulation this cuts the stopping error from 6.0 to 3.7 mm at most, and 99% of stops are within 0.8 degrees instead of 5.1.
+
+Robots can stop for picking at all six crossings of column 6, the column on the packing side. No extra tape or mark is needed there. Two robots may turn around next to each other with pods on top, so keep pods at most 110 mm square: the corners of two turning 113 mm pods would just touch.
+
+## Speed
+
+`config.h` asks for 250 mm/s between crossings, 600 mm/s² and turns at 3.5 rad/s. The gearmotors can do about 650 mm/s at 6 V, so there is room for a low battery. In simulated physics, 300 robots with wrong wheel sizes, uneven motors and noisy sensors drove 24,000 moves at these settings without losing the line. A real floor can be worse: if a robot loses the line or a pod wobbles, go back to 120 mm/s, 300 mm/s², 2.2 rad/s and a turn acceleration of 8 rad/s², then raise them step by step. Calibrate afterwards.
 
 ## Calibration
 

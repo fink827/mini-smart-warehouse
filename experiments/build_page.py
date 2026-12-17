@@ -79,21 +79,12 @@ def station_step(st):
     if not st:
         return ""
     g = {(r["robots"], r["batch"]): r for r in st}
-    def first_win(b):
-        return min((k for k in sorted({r["robots"] for r in st}) if g[(k, b)]["gain_pct"] - g[(k, b)]["gain_ci"] > 0),
-                   default=None)
-    flip, flip5 = first_win(1), first_win(5)
-    if flip is None:
-        return ""
-    lose = g[(2, 1)]
-    win = g[(max(r["robots"] for r in st), 1)]
-    return (f"<li><b>Keep the packing station on the aisle.</b> With 2 robots a bay costs {abs(lose['gain_pct']):.1f}% throughput, "
-            f"because every trip gets longer. Without batching the bay wins from {flip} robots on "
-            f"(+{win['gain_pct']:.1f}% at {win['robots']} robots), because column 6 stays open; "
-            + (f"with batches of 5 it wins only from {flip5} robots. " if flip5 is not None else
-               f"with batches of 5 it never wins at up to {win['robots']} robots. ")
-            + f"A station that can slide one cell east is cheap insurance, but only a fleet of {flip} or more that doesn't pool "
-              f"orders would need it.</li>")
+    top = max(r["robots"] for r in st)
+    return (f"<li><b>Lay out the board so that robots can stop at every intersection of column 6.</b> Compared with one pick "
+            f"point, throughput changes by {g[(2, 1)]['column_gain_pct']:+.0f}% with 2 robots and "
+            f"{g[(top, 1)]['column_gain_pct']:+.0f}% with {top}. It needs no extra tape, only room for the picker along "
+            f"that side. A bay with one pick point is worth far less "
+            f"({g[(2, 1)]['gain_pct']:+.1f}% and {g[(top, 1)]['gain_pct']:+.1f}%).</li>")
 
 
 def fleet4_meta():
@@ -105,7 +96,8 @@ def fleet4_table(rows_, n_seeds=None, hours=None):
     """4 robots, streaming orders: capacity and response by layout, slotting and release."""
     if not rows_:
         return ""
-    label = {("aisle", "abc"): "aisle · ABC", ("aisle", "spread:3"): "aisle · spread 3", ("bay", "abc"): "bay · ABC"}
+    label = {("aisle", "abc"): "aisle · ABC", ("aisle", "spread:3"): "aisle · spread 3", ("bay", "abc"): "bay · ABC",
+             ("column", "abc"): "6 pick spots · ABC"}
     rates = sorted({r["rate_per_hr"] for r in rows_})
     show = 300 if 300 in rates else rates[len(rates) // 2]
     out = []
