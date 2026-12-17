@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 400" width="960" height="400" role="img" aria-labelledby="t" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title id="t">How it works: orders and the overhead camera feed the fleet controller on the laptop, which exchanges messages with the robots over Wi-Fi, drives the dashboard the picker uses, and writes a run log that the digital twin replays.</title>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#57606a"/></marker>
+  </defs>
+  <rect x=".5" y=".5" width="959" height="399" rx="12" fill="#fff" stroke="#d0d7de"/>
+  <rect x="250" y="24" width="440" height="352" rx="12" fill="#f6f8fa" stroke="#d0d7de"/>
+  <text x="270" y="52" font-size="15" font-weight="600" fill="#57606a">Laptop</text>
+  <g fill="none" stroke="#57606a" stroke-width="2" marker-end="url(#a)">
+    <path d="M190 119H288"/>
+    <path d="M190 309H238V160H288"/>
+    <path d="M510 119H738" marker-start="url(#a)"/>
+    <path d="M400 178V270" marker-start="url(#a)"/>
+    <path d="M480 178V214H568"/>
+    <path d="M620 238V270"/>
+    <path d="M510 309H528V350H712V309H738" marker-start="url(#a)"/>
+  </g>
+  <g stroke-width="1.5">
+    <g fill="#fff" stroke="#8c959f">
+      <rect x="30" y="84" width="160" height="70" rx="8"/>
+      <rect x="30" y="274" width="160" height="70" rx="8"/>
+      <rect x="740" y="274" width="190" height="70" rx="8"/>
+      <rect x="290" y="272" width="220" height="74" rx="8"/>
+      <rect x="570" y="190" width="100" height="46" rx="8"/>
+      <rect x="556" y="272" width="120" height="62" rx="8"/>
+    </g>
+    <rect x="290" y="72" width="220" height="104" rx="8" fill="#ddf4ff" stroke="#0969da"/>
+    <rect x="740" y="84" width="190" height="70" rx="8" fill="#fff1e5" stroke="#bc4c00"/>
+  </g>
+  <g text-anchor="middle" fill="#1f2328" font-size="17" font-weight="600">
+    <text x="110" y="125">Orders</text>
+    <text x="110" y="305">Overhead camera</text>
+    <text x="400" y="106">Fleet controller</text>
+    <text x="835" y="114">Robots</text>
+    <text x="400" y="304">Dashboard</text>
+    <text x="835" y="304">Picker</text>
+    <text x="620" y="219">Run log</text>
+    <text x="616" y="309">Digital twin</text>
+  </g>
+  <g text-anchor="middle" fill="#57606a" font-size="14">
+    <text x="110" y="326">where robots really are</text>
+    <text x="400" y="130">groups orders into trips,</text>
+    <text x="400" y="149">plans routes, sends moves</text>
+    <text x="835" y="137">ESP32, C++ firmware</text>
+    <text x="400" y="327">live floor and what to pick</text>
+    <text x="835" y="327">confirms each pick</text>
+    <text x="600" y="108">JSON over Wi-Fi</text>
+  </g>
+</svg>

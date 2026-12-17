@@ -45,21 +45,7 @@ The [detailed results](docs/results.md) have confidence intervals, methods, limi
 
 ## How it works
 
-```mermaid
-flowchart LR
-    orders[Orders] --> controller
-    subgraph laptop [Laptop]
-        controller["Fleet controller<br>trips, routes, safe order of moves"]
-        dashboard[Dashboard]
-        log[(Run log)]
-        twin[Digital twin]
-        controller <--> dashboard
-        controller --> log --> twin
-    end
-    controller <-->|JSON over Wi-Fi| robots[Robots]
-    picker[Picker] <--> dashboard
-    camera[Overhead camera] --> controller
-```
+![Orders and the overhead camera feed the fleet controller on the laptop. It exchanges messages with the robots over Wi-Fi, runs the dashboard for the picker, and keeps a log that the digital twin replays](docs/how-it-works.svg)
 
 - **Planning.** The controller plans each route through space and time with a reservation table, so two robots never book the same spot at the same moment.
 - **Driving.** Real robots are never exactly on time. Before a robot enters a spot, it waits until the robot planned ahead of it has really left (an [action dependency graph](https://doi.org/10.1109/LRA.2019.2894217)). One slow robot delays others but can't cause a crash.
