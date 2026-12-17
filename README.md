@@ -22,7 +22,7 @@ Large fulfillment centers don't send people walking to shelves. Robots bring the
 
 | Part | Status |
 | --- | --- |
-| Digital twin and seven experiments | Done |
+| Digital twin and eight experiments | Done |
 | Live fleet controller, dashboard, virtual robots | Done, runs in real time with virtual robots |
 | Robot firmware (ESP32) | Written, compiles for the board, tested against simulated physics. Not yet run on a robot |
 | Calibration, and comparing live runs with the twin | Done, tried with virtual robots only |
@@ -35,11 +35,12 @@ All of this is simulated, with estimated robot timings until the first robot is 
 
 | Question | Answer |
 | --- | --- |
-| Where should the best sellers go? | In the pods closest to packing (ABC slotting): **39% more orders per hour** than random placement with 2 robots |
+| Where should the best sellers go? | In the pods closest to packing (ABC slotting): **27% more orders per hour** than random placement with 2 robots |
 | How should orders be batched? | By pooling: new items join a trip to the same pod that is still waiting for a robot. 2 robots then finish 95% of orders within 5 minutes at up to **240 orders/hr, instead of 80** |
-| Can a simple simulation be trusted? | Not with more robots. One that ignores traffic is 10% too optimistic with 2 robots and **66% with 4** |
-| Where should the packing station go? | On the aisle. A side bay only helps 4 robots that don't batch orders, by 2.5% |
-| What should the picker do while waiting? | Get ready for the next pod, and keep the 3 best sellers on a shelf at the station: average response time falls **49%** with 2 robots |
+| Can a simple simulation be trusted? | Not with more robots. One that ignores traffic is 8% too optimistic with 2 robots and **67% with 4** |
+| Where should robots stop for picking? | At any of the six crossings along the packing side, not at one fixed point: **32% more orders per hour** with 2 robots, 42% with 4 |
+| What else can the controller do? | Add new orders to a pod while it is being picked, and fetch the most valuable pod first. Together with the new station, the average order is done **43 to 59% sooner** |
+| What should the picker do while waiting? | Get ready for the next pod, and with 2 robots keep the 3 best sellers on a shelf at the station: 27% faster. With 4 robots that shelf slows things down |
 
 The [detailed results](docs/results.md) have confidence intervals, methods, limits and the command behind each number. For charts and a side-by-side replay, download [docs/twin-lab.html](docs/twin-lab.html) and open it in a browser.
 
@@ -54,7 +55,7 @@ The [detailed results](docs/results.md) have confidence intervals, methods, limi
 
 ![The dashboard: live floor map on the left, what to pick on the right](docs/dashboard.png)
 
-*The dashboard with three virtual robots and a shelf for the best sellers.*
+*The dashboard with four virtual robots. Pod B1 is being picked while B2 already waits next to it.*
 
 ## Run it yourself
 
@@ -78,7 +79,8 @@ More to try:
 
 | Command | What it does |
 | --- | --- |
-| `python -m controller.live --virtual --dashboard --robots 4 --shelf 3` | Four robots, and the 3 best sellers on a shelf at packing |
+| `python -m controller.live --virtual --dashboard --robots 4` | Four robots |
+| `python -m controller.live --virtual --dashboard --shelf 3` | Two robots, and the 3 best sellers on a shelf at packing |
 | `python -m controller.simulate` | 300 orders in a few seconds, with a check for collisions |
 | `python -m controller.compare` | Compares your last live run with the twin |
 | `python -m controller.calibrate --virtual` | Rehearses measuring a robot's timings |
@@ -120,7 +122,7 @@ One robot, at most 90 mm wide. The parts aren't bought yet.
 
 ## Roadmap
 
-- [x] Digital twin with traffic, and seven experiments
+- [x] Digital twin with traffic, and eight experiments
 - [x] Live controller, dashboard, robot firmware, calibration and overhead camera, tested without hardware
 - [ ] Build robot 1 and measure its real timings
 - [ ] Rerun the experiments with those timings
